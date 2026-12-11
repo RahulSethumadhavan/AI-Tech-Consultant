@@ -51,7 +51,7 @@ export default function SettingsPage() {
         title: "Provider health checked",
         description: res.isOffline
           ? "Offline preview mode (backend unreachable)."
-          : "Live Gemini & Groq endpoints probed.",
+          : "Live advisory and triage engines probed.",
         variant: "success",
       });
     } catch (err) {
@@ -125,10 +125,10 @@ export default function SettingsPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-semibold text-[#0F172A]">
-              AI provider routing & health
+              Advisory &amp; triage engine health
             </h2>
             <p className="text-xs text-[#64748B]">
-              Gemini handles RAG synthesis, vision, and scope modeling; Groq handles email triage and fallback.
+              Primary reasoning handles Knowledge Brain synthesis, vision, and scope modeling; triage engine handles email classification and drafting.
             </p>
           </div>
           <Button
@@ -163,7 +163,7 @@ export default function SettingsPage() {
               </div>
               <div className="grid grid-cols-2 gap-2 text-xs pt-1">
                 <div>
-                  <span className="text-[#64748B]">Active model</span>
+                  <span className="text-[#64748B]">Capability</span>
                   <p className="font-mono text-[#0F172A] mt-0.5">{p.model}</p>
                 </div>
                 <div>

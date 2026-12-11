@@ -20,8 +20,8 @@ export const DEMO_HEALTH: HealthResponse = {
   providers: [
     {
       provider: "gemini",
-      label: "Google Gemini",
-      model: "gemini-3.5-flash",
+      label: "Primary Advisory Engine",
+      model: "Deep Reasoning",
       configured: true,
       healthy: true,
       latencyMs: 412,
@@ -29,8 +29,8 @@ export const DEMO_HEALTH: HealthResponse = {
     },
     {
       provider: "groq",
-      label: "Groq Cloud",
-      model: "llama-3.3-70b-versatile",
+      label: "Fast Triage & Drafting Engine",
+      model: "Low-Latency Triage",
       configured: true,
       healthy: true,
       latencyMs: 184,
@@ -65,7 +65,7 @@ export const DEMO_SOURCES: KnowledgeSource[] = [
         pageNumber: 1,
         heading: "1. Hybrid Retrieval & Reciprocal Rank Fusion",
         content:
-          "All enterprise knowledge queries execute against a single PostgreSQL 16 instance equipped with pgvector (HNSW cosine distance) and native tsvector GIN full-text indexes. Dense embeddings are generated locally via BAAI/bge-small-en-v1.5 at 384 dimensions so sensitive client documents never traverse external embedding APIs.\n\nSearch results from semantic vector similarity (top-20) and lexical BM25/tsvector matching (top-20) are merged using Reciprocal Rank Fusion (RRF, k=60). Minimum relevance threshold is enforced at 0.38 cosine similarity before passing passages to the Gemini synthesis layer.",
+          "All enterprise knowledge queries execute against a single PostgreSQL 16 instance equipped with pgvector (HNSW cosine distance) and native tsvector GIN full-text indexes. Dense embeddings are generated locally via BAAI/bge-small-en-v1.5 at 384 dimensions so sensitive client documents never traverse external embedding APIs.\n\nSearch results from semantic vector similarity (top-20) and lexical BM25/tsvector matching (top-20) are merged using Reciprocal Rank Fusion (RRF, k=60). Minimum relevance threshold is enforced at 0.38 cosine similarity before passing passages to the advisory synthesis layer.",
       },
       {
         pageNumber: 2,
@@ -77,7 +77,7 @@ export const DEMO_SOURCES: KnowledgeSource[] = [
         pageNumber: 3,
         heading: "3. Multi-Provider Routing Policy",
         content:
-          "Latency-sensitive email classification, urgency scoring, and first-pass client reply drafting route to Groq (llama-3.3-70b-versatile) with an average TTFT under 220ms. Complex grounded RAG synthesis, multimodal PDF diagram extraction, meeting transcript structuring, and scope estimation route to Gemini (gemini-3.5-flash). If Gemini experiences quota exhaustion or HTTP 5xx timeouts, the router executes bounded exponential backoff and falls back explicitly to Groq while logging fallback_used=true in ai_usage_logs.",
+          "Latency-sensitive email classification, urgency scoring, and first-pass client reply drafting route to the fast triage engine with an average TTFT under 220ms. Complex grounded RAG synthesis, multimodal PDF diagram extraction, meeting transcript structuring, and scope estimation route to the primary advisory engine with bounded retries and explicit fallback logging.",
       },
       {
         pageNumber: 4,
@@ -212,9 +212,9 @@ export const DEMO_SOURCES: KnowledgeSource[] = [
     pages: [
       {
         pageNumber: 1,
-        heading: "Gemini Vision Extracted Summary",
+        heading: "Vision Extracted Summary",
         content:
-          "Diagram depicts private subnet isolation for PostgreSQL pgvector, NAT gateway egress filtering for Gemini/Groq API calls, and WAF-protected ALB ingress for Next.js.",
+          "Diagram depicts private subnet isolation for PostgreSQL pgvector, NAT gateway egress filtering for external AI API calls, and WAF-protected ALB ingress for Next.js.",
       },
     ],
   },
@@ -237,7 +237,7 @@ export const DEMO_CHAT_THREADS: ChatThread[] = [
         id: "msg-2",
         role: "assistant",
         createdAt: "2026-12-11T09:04:14Z",
-        modelUsed: "gemini-3.5-flash",
+        modelUsed: "Grounded",
         content: `Our Knowledge Brain runs hybrid retrieval inside a single PostgreSQL 16 database using **pgvector** (HNSW cosine similarity) alongside native **tsvector GIN** full-text indexes [1].
 
 ### Retrieval & Grounding Pipeline
@@ -299,7 +299,7 @@ export const DEMO_CHAT_THREADS: ChatThread[] = [
         id: "msg-4",
         role: "assistant",
         createdAt: "2026-12-10T16:39:05Z",
-        modelUsed: "gemini-3.5-flash",
+        modelUsed: "Grounded",
         content: `Every AI-generated email draft carries an **AI-Generated Draft** badge until reviewed by a consultant [1]. Autonomous eligibility unlocks only after **5 consecutive human approvals** without edits in that category, while elevated-risk or critical threads always mandate human sign-off [1].
 
 For commercial estimates, the standard **Principal AI Architect** billing rate is **$225/hr** [2].`,
@@ -344,7 +344,7 @@ export const DEMO_EMAILS: EmailRecordItem[] = [
     sentiment: "Concerned",
     risk: "Elevated",
     confidence: 0.95,
-    providerUsed: "groq / llama-3.3-70b-versatile",
+    providerUsed: "Triage Engine",
     draftStatus: "AI-Generated Draft",
     draftSubject: "Re: Security Questionnaire: Embedding Data Residency & SSRF Controls",
     draftBody:
@@ -395,7 +395,7 @@ export const DEMO_EMAILS: EmailRecordItem[] = [
     sentiment: "Neutral",
     risk: "Moderate",
     confidence: 0.91,
-    providerUsed: "groq / llama-3.3-70b-versatile",
+    providerUsed: "Triage Engine",
     draftStatus: "AI-Generated Draft",
     draftSubject: "Re: Adding Okta SAML + Tier 1 SLA to Discovery SOW",
     draftBody:
@@ -426,7 +426,7 @@ export const DEMO_EMAILS: EmailRecordItem[] = [
     sentiment: "Positive",
     risk: "Low",
     confidence: 0.97,
-    providerUsed: "groq / llama-3.3-70b-versatile",
+    providerUsed: "Triage Engine",
     draftStatus: "Human-Approved",
     reviewedBy: "Elena Vance",
     reviewedAt: "2026-12-10T18:22:00Z",
@@ -665,7 +665,7 @@ export const DEMO_EVALUATIONS: EvaluationRunItem[] = [
   },
   {
     id: "eval-2026-12-07",
-    name: "Email Triage & Groq Drafting Benchmark",
+    name: "Email Triage & Drafting Benchmark",
     datasetFile: "evals/email_triage_v1.csv",
     runAt: "2026-12-07T14:00:00Z",
     totalCases: 30,
@@ -674,7 +674,7 @@ export const DEMO_EVALUATIONS: EvaluationRunItem[] = [
     citationAccuracy: 0.90,
     avgLatencyMs: 289,
     status: "Completed",
-    notes: "Groq llama-3.3-70b-versatile achieved 96.7% category classification accuracy.",
+    notes: "Triage engine achieved 96.7% category classification accuracy.",
   },
 ];
 

@@ -575,9 +575,9 @@ export function ChatPanel({
                         </button>
                       </Tooltip>
 
-                      {msg.modelUsed && (
+                      {msg.citations && msg.citations.length > 0 && (
                         <Badge variant="neutral" className="ml-1 font-mono text-[10px]">
-                          {msg.modelUsed}
+                          Grounded
                         </Badge>
                       )}
                       {msg.fallbackUsed && (

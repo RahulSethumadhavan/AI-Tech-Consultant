@@ -363,7 +363,7 @@ export default function KnowledgeBrainPage() {
 
       let answerText = apiRes.data.answer;
       let citations = apiRes.data.citations;
-      let modelUsed = apiRes.data.modelUsed || "gemini-3.5-flash";
+      let modelUsed = apiRes.data.modelUsed || "Grounded";
       let resolvedThreadId = apiRes.data.conversationId || tempThreadId;
       let assistantMsgId = apiRes.data.assistantMessageId || `msg-a-${Date.now()}`;
       let insufficientEvidence = apiRes.data.insufficientEvidence;
@@ -377,7 +377,7 @@ export default function KnowledgeBrainPage() {
         const localResult = buildGroundedOfflineReply(question, effectiveScoped);
         answerText = localResult.answer;
         citations = localResult.citations;
-        modelUsed = "gemini-3.5-flash (offline preview)";
+        modelUsed = "Offline preview";
         resolvedThreadId = tempThreadId;
         assistantMsgId = `msg-a-${Date.now()}`;
         insufficientEvidence = false;

@@ -155,7 +155,7 @@ export default function EmailAssistantPage() {
           sentiment: "Neutral",
           risk: "Low",
           confidence: 0.89,
-          providerUsed: "groq (offline preview)",
+          providerUsed: "Triage Engine (offline)",
           draftStatus: "AI-Generated Draft",
           draftSubject: `Re: ${file.name}`,
           draftBody:
@@ -193,7 +193,7 @@ export default function EmailAssistantPage() {
       reset();
       toast({
         title: "Email triaged & drafted",
-        description: `Classified as ${created.category} via Groq.`,
+        description: `Classified as ${created.category}.`,
         variant: "success",
       });
     } catch (err) {
@@ -210,7 +210,7 @@ export default function EmailAssistantPage() {
           sentiment: "Neutral",
           risk: "Low",
           confidence: 0.9,
-          providerUsed: "groq (offline preview)",
+          providerUsed: "Triage Engine (offline)",
           draftStatus: "AI-Generated Draft",
           draftSubject: `Re: ${values.subject}`,
           draftBody: `Hi ${values.senderName.split(" ")[0]},\n\nThank you for your note. We are reviewing your inquiry against our Knowledge Brain.\n\nBest regards,\nElena Vance`,
@@ -306,7 +306,7 @@ export default function EmailAssistantPage() {
         setDraftBody(body);
         await refreshQueue();
       } else {
-        const refreshed = `${draftBody}\n\n[Refined via Groq]: Verified against Knowledge Brain citations.`;
+        const refreshed = `${draftBody}\n\n[Refined draft]: Verified against Knowledge Brain citations.`;
         setDraftBody(refreshed);
       }
       toast({
@@ -485,7 +485,7 @@ export default function EmailAssistantPage() {
               <EmptyState
                 icon={<Mail className="h-5 w-5" strokeWidth={1.5} />}
                 title="No emails in queue"
-                description="Submit a client email via Intake or upload a .eml/.txt file to run Groq classification and grounded drafting."
+                description="Submit a client email via Intake or upload a .eml/.txt file to run classification and grounded drafting."
                 action={
                   <Button variant="primary" size="xs" onClick={() => setIntakeOpen(true)}>
                     Analyze first email
@@ -563,8 +563,7 @@ export default function EmailAssistantPage() {
                       <span className="font-medium text-[#0F172A]">
                         {selectedEmail.senderName}
                       </span>{" "}
-                      &lt;{selectedEmail.senderEmail}&gt; ·{" "}
-                      <span className="font-mono">{selectedEmail.providerUsed}</span>
+                      &lt;{selectedEmail.senderEmail}&gt;
                     </p>
                   </div>
 
@@ -795,7 +794,7 @@ export default function EmailAssistantPage() {
         open={intakeOpen}
         onOpenChange={setIntakeOpen}
         title="New client email intake"
-        description="Submit a client email for Groq triage, risk classification, and grounded draft generation."
+        description="Submit a client email for intent triage, risk classification, and grounded draft generation."
         maxWidthClass="max-w-lg"
       >
         <form onSubmit={handleSubmit(onIntakeSubmit)} className="space-y-3.5">

@@ -1,18 +1,19 @@
 @import "tailwindcss";
 
 :root {
-  --bg-canvas: #F8FAFC;
+  --bg-canvas: #FAF9F6;
   --bg-surface: #FFFFFF;
-  --bg-subtle: #F1F5F9;
-  --text-primary: #0F172A;
-  --text-secondary: #64748B;
-  --border-hairline: #E2E8F0;
+  --bg-subtle: #F3F2EE;
+  --text-primary: #141413;
+  --text-secondary: #5C5B57;
+  --border-hairline: #E5E4DF;
   --primary: #2563EB;
   --primary-hover: #1D4ED8;
   --success: #16A34A;
   --warning: #D97706;
   --error: #DC2626;
   --highlight-amber: #FEF08A;
+  --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @layer base {
@@ -26,6 +27,11 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
+  .font-editorial {
+    font-family: var(--font-serif), Georgia, "Times New Roman", serif;
+    letter-spacing: -0.015em;
+  }
+
   code,
   pre,
   .font-mono {
@@ -37,7 +43,29 @@
   }
 }
 
-/* Crisp subtle scrollbars for enterprise workspaces */
+/* Smooth editorial page & panel transitions */
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-editorial-in {
+  animation: fadeSlideUp 280ms var(--ease-editorial) both;
+}
+
+.transition-editorial {
+  transition-property: transform, opacity, background-color, border-color, color, box-shadow;
+  transition-duration: 220ms;
+  transition-timing-function: var(--ease-editorial);
+}
+
+/* Crisp subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -48,18 +76,18 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #CBD5E1;
+  background: #D4D3CE;
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #94A3B8;
+  background: #A8A7A1;
 }
 
 /* Amber passage highlight inside Document Viewer */
 mark.citation-highlight {
   background-color: #FEF08A;
-  color: #0F172A;
+  color: #141413;
   padding: 1px 3px;
   border-radius: 2px;
   box-decoration-break: clone;
@@ -67,7 +95,7 @@ mark.citation-highlight {
 
 mark.search-highlight {
   background-color: #DBEAFE;
-  color: #0F172A;
+  color: #141413;
   padding: 1px 2px;
   border-radius: 2px;
 }

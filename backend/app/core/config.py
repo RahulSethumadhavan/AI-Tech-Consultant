@@ -53,6 +53,7 @@ class Settings(BaseSettings):
     EMBEDDING_MODEL: str = "BAAI/bge-small-en-v1.5"
     EMBEDDING_DIMENSION: int = 384
     EMBEDDING_BATCH_SIZE: int = 32
+    EMBEDDING_OFFLINE_DETERMINISTIC: bool = False
 
     # --- Security & Auth ---
     JWT_SECRET: str = "change-this-in-production-to-a-long-random-secret"

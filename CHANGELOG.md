@@ -7,7 +7,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-- **Runtime Environment Pending:** Full `docker compose up --build` PostgreSQL + live Gemini/Groq API verification awaits starting Docker Desktop and setting `GEMINI_API_KEY` / `GROQ_API_KEY` in `.env`.
+- **Live PostgreSQL 16 + `pgvector` Verification:** Executed `alembic upgrade head` against `pgvector/pgvector:pg16` (`atc-postgres`), verified live FastAPI E2E requests across Knowledge Brain, hybrid `pgvector` + `tsvector` RRF search, Escalations, Evaluations, and Dashboard aggregations, added `EMBEDDING_OFFLINE_DETERMINISTIC` config toggle, and mapped backend `"ready"` source status to `"indexed"` in `frontend/src/lib/api.ts`. Live Gemini/Groq LLM calls remain pending user API keys in `.env`.
 
 ---
 

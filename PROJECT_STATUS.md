@@ -53,9 +53,13 @@ All core backend services, database schema & migrations (23 tables with `pgvecto
 - **Phase 10 Live Wiring & Build Verified:** `npx tsc --noEmit`, `npm run lint` (`eslint .`), and `npm run build` (`next build`) all exited `0` (9 routes: `/`, `/_not-found`, `/emails`, `/evaluations`, `/knowledge`, `/scope`, `/settings`).
 - **Docker Compose Config:** `docker compose config --quiet` exited `0`.
 
+### 3.4 Live PostgreSQL 16 + `pgvector` & E2E API Verification
+- **Container & Migrations:** Started `pgvector/pgvector:pg16` (`atc-postgres` in WSL2 Docker on port `5433:5432`) and executed `alembic upgrade head` (`0001_initial_schema`: `vector 1.0.0`, 24 tables including `alembic_version`, `ix_document_chunks_embedding_hnsw`, `ix_document_chunks_search_tsv`).
+- **Live FastAPI E2E Checks (`127.0.0.1:8000`):** Verified `/api/v1/health` (`database.connected=true, pgvector_installed=true`), `/auth/dev-login` + `/auth/me`, `/settings/providers`, `/knowledge/collections`, multipart upload `/knowledge/sources` (`status=ready`), `/knowledge/documents/{id}/pages`, `/knowledge/ingestion/status`, live `pgvector` + `tsvector` RRF `retrieve_evidence`, `/knowledge/reindex`, `/knowledge/query` insufficient-evidence abstention + escalation resolution, `/emails/analyze` missing-key `502` guard, `/evaluations/run` (`32/32`), `/dashboard/summary`, and source deletion cleanup (`EMBEDDING_OFFLINE_DETERMINISTIC=true` used during E2E due to slow host HuggingFace CDN; `.env` lacks `GEMINI_API_KEY` and `GROQ_API_KEY`).
+
 ---
 
 ## 4. Environment & Runtime Notes
 
-- **Docker Desktop:** Currently stopped on the host (`docker info` exited `1`); `docker compose up --build` and live PostgreSQL `alembic upgrade head` verification require starting Docker Desktop first.
-- **API Keys:** `GEMINI_API_KEY` and `GROQ_API_KEY` are optional for offline `pytest` and `--mode offline` evaluations, but required in `.env` for live AI calls.
+- **PostgreSQL + Docker:** Docker Desktop on the Windows host was stopped, so live database verification ran via WSL2 Docker (`pgvector/pgvector:pg16`, container `atc-postgres` on port `5433` to avoid colliding with local PostgreSQL 18 on `5432`).
+- **API Keys & HuggingFace Model Cache:** `.env` is currently 0 bytes (`GEMINI_API_KEY` and `GROQ_API_KEY` unset); add real API keys to `.env` before running live LLM workflows and `--mode live` evaluations.

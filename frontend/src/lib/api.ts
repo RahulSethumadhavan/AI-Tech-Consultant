@@ -185,7 +185,7 @@ function mapFileType(sourceType: string): SourceFileType {
 
 function mapSourceStatus(status: string): SourceIndexStatus {
   const low = (status || "").toLowerCase();
-  if (low === "indexed" || low === "completed" || low === "success") return "indexed";
+  if (low === "ready" || low === "indexed" || low === "completed" || low === "success") return "indexed";
   if (low === "failed" || low === "error") return "failed";
   return "processing";
 }

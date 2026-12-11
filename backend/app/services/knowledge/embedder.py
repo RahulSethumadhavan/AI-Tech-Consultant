@@ -190,10 +190,13 @@ class LocalEmbedder:
 def get_embedder(
     model_name: Optional[str] = None,
     *,
-    deterministic: bool = False,
+    deterministic: Optional[bool] = None,
 ) -> LocalEmbedder:
     """Return a cached LocalEmbedder instance for the active or specified model."""
-    return LocalEmbedder(model_name=model_name, deterministic=deterministic)
+    use_deterministic = (
+        settings.EMBEDDING_OFFLINE_DETERMINISTIC if deterministic is None else deterministic
+    )
+    return LocalEmbedder(model_name=model_name, deterministic=use_deterministic)
 
 
 async def reindex_chunks(

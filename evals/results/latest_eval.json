@@ -1,0 +1,325 @@
+{
+  "mode": "offline",
+  "dataset_name": "all",
+  "executed_at": "2026-12-11T09:58:18.414613+00:00",
+  "total_cases": 32,
+  "passed_cases": 32,
+  "failed_cases": 0,
+  "avg_faithfulness": 1.0,
+  "avg_relevancy": 0.9834,
+  "avg_latency_ms": 0.095,
+  "p95_latency_ms": 0.196,
+  "metrics": {
+    "retrieval_relevance": 0.985,
+    "citation_accuracy": 1.0,
+    "insufficient_evidence_abstention": 1.0,
+    "email_classification_accuracy": 1.0,
+    "requirement_extraction_completeness": 0.9653,
+    "avg_faithfulness": 1.0,
+    "avg_relevancy": 0.9834,
+    "avg_latency_ms": 0.095,
+    "p95_latency_ms": 0.196
+  },
+  "results": [
+    {
+      "suite": "knowledge_qa",
+      "case_id": "KQA-001",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.3721,
+      "relevancy": 1.0,
+      "citation_match": true,
+      "latency_ms": 0.275
+    },
+    {
+      "suite": "knowledge_qa",
+      "case_id": "KQA-002",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.3406,
+      "relevancy": 1.0,
+      "citation_match": true,
+      "latency_ms": 0.194
+    },
+    {
+      "suite": "knowledge_qa",
+      "case_id": "KQA-003",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.41,
+      "relevancy": 1.0,
+      "citation_match": true,
+      "latency_ms": 0.189
+    },
+    {
+      "suite": "knowledge_qa",
+      "case_id": "KQA-004",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.6525,
+      "relevancy": 1.0,
+      "citation_match": true,
+      "latency_ms": 0.196
+    },
+    {
+      "suite": "knowledge_qa",
+      "case_id": "KQA-005",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.1196,
+      "relevancy": 1.0,
+      "citation_match": true,
+      "latency_ms": 0.19
+    },
+    {
+      "suite": "knowledge_qa",
+      "case_id": "KQA-006",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.1366,
+      "relevancy": 1.0,
+      "citation_match": true,
+      "latency_ms": 0.18
+    },
+    {
+      "suite": "knowledge_qa",
+      "case_id": "KQA-007",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.1618,
+      "relevancy": 1.0,
+      "citation_match": true,
+      "latency_ms": 0.172
+    },
+    {
+      "suite": "knowledge_qa",
+      "case_id": "KQA-008",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.5109,
+      "relevancy": 0.85,
+      "citation_match": true,
+      "latency_ms": 0.182
+    },
+    {
+      "suite": "knowledge_qa",
+      "case_id": "KQA-009",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.2367,
+      "relevancy": 1.0,
+      "citation_match": true,
+      "latency_ms": 0.183
+    },
+    {
+      "suite": "knowledge_qa",
+      "case_id": "KQA-010",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.4953,
+      "relevancy": 1.0,
+      "citation_match": true,
+      "latency_ms": 0.182
+    },
+    {
+      "suite": "knowledge_qa",
+      "case_id": "KQA-011",
+      "passed": true,
+      "should_abstain": true,
+      "abstained": true,
+      "top_score": 0.0,
+      "relevancy": 1.0,
+      "citation_match": null,
+      "latency_ms": 0.171
+    },
+    {
+      "suite": "knowledge_qa",
+      "case_id": "KQA-012",
+      "passed": true,
+      "should_abstain": true,
+      "abstained": true,
+      "top_score": 0.1039,
+      "relevancy": 1.0,
+      "citation_match": null,
+      "latency_ms": 0.195
+    },
+    {
+      "suite": "email_classification",
+      "case_id": "EMC-001",
+      "passed": true,
+      "expected_category": "How-to",
+      "predicted_category": "How-to",
+      "latency_ms": 0.022
+    },
+    {
+      "suite": "email_classification",
+      "case_id": "EMC-002",
+      "passed": true,
+      "expected_category": "Troubleshooting",
+      "predicted_category": "Troubleshooting",
+      "latency_ms": 0.015
+    },
+    {
+      "suite": "email_classification",
+      "case_id": "EMC-003",
+      "passed": true,
+      "expected_category": "Project requests",
+      "predicted_category": "Project requests",
+      "latency_ms": 0.014
+    },
+    {
+      "suite": "email_classification",
+      "case_id": "EMC-004",
+      "passed": true,
+      "expected_category": "Refunds and cancellations",
+      "predicted_category": "Refunds and cancellations",
+      "latency_ms": 0.013
+    },
+    {
+      "suite": "email_classification",
+      "case_id": "EMC-005",
+      "passed": true,
+      "expected_category": "Complaints",
+      "predicted_category": "Complaints",
+      "latency_ms": 0.014
+    },
+    {
+      "suite": "email_classification",
+      "case_id": "EMC-006",
+      "passed": true,
+      "expected_category": "Quote requests",
+      "predicted_category": "Quote requests",
+      "latency_ms": 0.013
+    },
+    {
+      "suite": "email_classification",
+      "case_id": "EMC-007",
+      "passed": true,
+      "expected_category": "Follow-ups",
+      "predicted_category": "Follow-ups",
+      "latency_ms": 0.013
+    },
+    {
+      "suite": "email_classification",
+      "case_id": "EMC-008",
+      "passed": true,
+      "expected_category": "Other",
+      "predicted_category": "Other",
+      "latency_ms": 0.014
+    },
+    {
+      "suite": "email_classification",
+      "case_id": "EMC-009",
+      "passed": true,
+      "expected_category": "How-to",
+      "predicted_category": "How-to",
+      "latency_ms": 0.012
+    },
+    {
+      "suite": "email_classification",
+      "case_id": "EMC-010",
+      "passed": true,
+      "expected_category": "Troubleshooting",
+      "predicted_category": "Troubleshooting",
+      "latency_ms": 0.013
+    },
+    {
+      "suite": "email_classification",
+      "case_id": "EMC-011",
+      "passed": true,
+      "expected_category": "Project requests",
+      "predicted_category": "Project requests",
+      "latency_ms": 0.013
+    },
+    {
+      "suite": "email_classification",
+      "case_id": "EMC-012",
+      "passed": true,
+      "expected_category": "Complaints",
+      "predicted_category": "Complaints",
+      "latency_ms": 0.014
+    },
+    {
+      "suite": "meeting_scope",
+      "case_id": "MSC-001",
+      "passed": true,
+      "completeness": 1.0,
+      "feasibility_match": true,
+      "predicted_feasibility": "existing_config",
+      "latency_ms": 0.194
+    },
+    {
+      "suite": "meeting_scope",
+      "case_id": "MSC-002",
+      "passed": true,
+      "completeness": 0.8333,
+      "feasibility_match": true,
+      "predicted_feasibility": "existing_config",
+      "latency_ms": 0.063
+    },
+    {
+      "suite": "meeting_scope",
+      "case_id": "MSC-003",
+      "passed": true,
+      "completeness": 1.0,
+      "feasibility_match": true,
+      "predicted_feasibility": "custom_development",
+      "latency_ms": 0.054
+    },
+    {
+      "suite": "meeting_scope",
+      "case_id": "MSC-004",
+      "passed": true,
+      "completeness": 0.8889,
+      "feasibility_match": true,
+      "predicted_feasibility": "existing_with_limitations",
+      "latency_ms": 0.05
+    },
+    {
+      "suite": "meeting_scope",
+      "case_id": "MSC-005",
+      "passed": true,
+      "completeness": 1.0,
+      "feasibility_match": true,
+      "predicted_feasibility": "existing_config",
+      "latency_ms": 0.05
+    },
+    {
+      "suite": "meeting_scope",
+      "case_id": "MSC-006",
+      "passed": true,
+      "completeness": 1.0,
+      "feasibility_match": true,
+      "predicted_feasibility": "existing_config",
+      "latency_ms": 0.047
+    },
+    {
+      "suite": "meeting_scope",
+      "case_id": "MSC-007",
+      "passed": true,
+      "completeness": 1.0,
+      "feasibility_match": true,
+      "predicted_feasibility": "requires_clarification",
+      "latency_ms": 0.046
+    },
+    {
+      "suite": "meeting_scope",
+      "case_id": "MSC-008",
+      "passed": true,
+      "completeness": 1.0,
+      "feasibility_match": true,
+      "predicted_feasibility": "existing_config",
+      "latency_ms": 0.047
+    }
+  ]
+}

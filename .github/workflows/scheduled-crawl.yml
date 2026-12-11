@@ -1,0 +1,179 @@
+name: Scheduled Knowledge Crawl
+
+on:
+  schedule:
+    # Run daily at 02:00 UTC on GitHub Actions free tier
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      collection_id:
+        description: "Optional Collection UUID to target (blank = all scheduled sources)"
+        required: false
+        default: ""
+      source_id:
+        description: "Optional Source UUID to resync"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scheduled-knowledge-crawl
+  cancel-in-progress: false
+
+jobs:
+  trigger-crawl:
+    name: Trigger Backend Ingestion Crawl
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Validate configuration
+        env:
+          CRAWL_API_TOKEN: ${{ secrets.CRAWL_API_TOKEN }}
+          API_BASE_URL: ${{ vars.API_BASE_URL || secrets.API_BASE_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CRAWL_API_TOKEN}" ]; then
+            echo "::error::Missing required repository secret CRAWL_API_TOKEN."
+            exit 1
+          fi
+          if [ -z "${API_BASE_URL}" ]; then
+            echo "::error::Missing required variable or secret API_BASE_URL (e.g. https://api.example.com/api/v1)."
+            exit 1
+          fi
+          echo "Configuration verified for scheduled crawl run."
+
+      - name: Trigger POST /api/v1/knowledge/ingestion/run with retries
+        id: crawl
+        env:
+          CRAWL_API_TOKEN: ${{ secrets.CRAWL_API_TOKEN }}
+          API_BASE_URL: ${{ vars.API_BASE_URL || secrets.API_BASE_URL }}
+          INPUT_COLLECTION_ID: ${{ github.event.inputs.collection_id || '' }}
+          INPUT_SOURCE_ID: ${{ github.event.inputs.source_id || '' }}
+        run: |
+          set -euo pipefail
+
+          BASE_URL="${API_BASE_URL%/}"
+          if [[ "${BASE_URL}" == */api/v1 ]]; then
+            RUN_URL="${BASE_URL}/knowledge/ingestion/run"
+            STATUS_URL="${BASE_URL}/knowledge/ingestion/status"
+          else
+            RUN_URL="${BASE_URL}/api/v1/knowledge/ingestion/run"
+            STATUS_URL="${BASE_URL}/api/v1/knowledge/ingestion/status"
+          fi
+
+          PAYLOAD=$(python3 - <<'PY'
+          import json, os
+          body = {"trigger": "github_actions_scheduled_crawl"}
+          if os.environ.get("INPUT_COLLECTION_ID"):
+              body["collection_id"] = os.environ["INPUT_COLLECTION_ID"]
+          if os.environ.get("INPUT_SOURCE_ID"):
+              body["source_id"] = os.environ["INPUT_SOURCE_ID"]
+          print(json.dumps(body))
+          PY
+          )
+
+          MAX_ATTEMPTS=3
+          BACKOFF=5
+          HTTP_CODE="000"
+          RESP_FILE="crawl_response.json"
+
+          for ATTEMPT in $(seq 1 "${MAX_ATTEMPTS}"); do
+            echo "[Attempt ${ATTEMPT}/${MAX_ATTEMPTS}] Calling ${RUN_URL}"
+            set +e
+            HTTP_CODE=$(
+              printf 'header = "Authorization: Bearer %s"\n' "${CRAWL_API_TOKEN}" | \
+              curl -sS --max-time 60 -K - \
+                -H "Content-Type: application/json" \
+                -X POST \
+                -d "${PAYLOAD}" \
+                -o "${RESP_FILE}" \
+                -w "%{http_code}" \
+                "${RUN_URL}"
+            )
+            CURL_EXIT=$?
+            set -e
+
+            echo "HTTP status: ${HTTP_CODE} (curl exit: ${CURL_EXIT})"
+
+            if [ "${CURL_EXIT}" -eq 0 ] && [[ "${HTTP_CODE}" =~ ^2[0-9]{2}$ ]]; then
+              echo "Ingestion run accepted."
+              break
+            fi
+
+            if [[ "${HTTP_CODE}" =~ ^4[0-9]{2}$ ]] && [ "${HTTP_CODE}" != "429" ]; then
+              echo "::error::Non-retryable HTTP ${HTTP_CODE} from ingestion endpoint."
+              exit 1
+            fi
+
+            if [ "${ATTEMPT}" -lt "${MAX_ATTEMPTS}" ]; then
+              echo "Transient failure; retrying in ${BACKOFF}s..."
+              sleep "${BACKOFF}"
+              BACKOFF=$((BACKOFF * 3))
+            else
+              echo "::error::Exhausted ${MAX_ATTEMPTS} attempts triggering scheduled crawl (HTTP ${HTTP_CODE})."
+              exit 1
+            fi
+          done
+
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          raw = Path("crawl_response.json").read_text(encoding="utf-8", errors="replace").strip()
+          if not raw:
+              print("Empty response body.")
+          else:
+              try:
+                  data = json.loads(raw)
+                  safe_keys = {
+                      k: data[k]
+                      for k in ("status", "job_id", "jobs_created", "queued", "processed", "skipped", "failed", "message")
+                      if isinstance(data, dict) and k in data
+                  }
+                  print("Crawl trigger summary:", json.dumps(safe_keys or {"received_keys": list(data.keys()) if isinstance(data, dict) else type(data).__name__}))
+              except json.JSONDecodeError:
+                  print("Non-JSON response received (length:", len(raw), "bytes).")
+          PY
+
+          echo "STATUS_URL=${STATUS_URL}" >> "${GITHUB_ENV}"
+
+      - name: Verify ingestion status endpoint
+        env:
+          CRAWL_API_TOKEN: ${{ secrets.CRAWL_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          STATUS_FILE="ingestion_status.json"
+          set +e
+          STATUS_CODE=$(
+            printf 'header = "Authorization: Bearer %s"\n' "${CRAWL_API_TOKEN}" | \
+            curl -sS --max-time 30 -K - \
+              -o "${STATUS_FILE}" \
+              -w "%{http_code}" \
+              "${STATUS_URL}"
+          )
+          CURL_EXIT=$?
+          set -e
+
+          echo "Status check HTTP ${STATUS_CODE} (curl exit: ${CURL_EXIT})"
+          if [ "${CURL_EXIT}" -ne 0 ] || ! [[ "${STATUS_CODE}" =~ ^2[0-9]{2}$ ]]; then
+            echo "::warning::Ingestion status check returned HTTP ${STATUS_CODE}; inspect backend logs."
+            exit 0
+          fi
+
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          try:
+              data = json.loads(Path("ingestion_status.json").read_text(encoding="utf-8"))
+              if isinstance(data, dict):
+                  summary = {k: data[k] for k in list(data.keys())[:8] if "token" not in k.lower() and "secret" not in k.lower()}
+                  print("Ingestion status summary:", json.dumps(summary))
+              elif isinstance(data, list):
+                  print(f"Ingestion status returned {len(data)} job records.")
+          except Exception as exc:
+              print("Unable to parse status payload:", exc)
+          PY

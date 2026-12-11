@@ -1,14 +1,14 @@
 {
   "mode": "offline",
   "dataset_name": "all",
-  "executed_at": "2026-12-11T09:58:18.414613+00:00",
+  "executed_at": "2026-12-11T10:14:42.017602+00:00",
   "total_cases": 32,
   "passed_cases": 32,
   "failed_cases": 0,
   "avg_faithfulness": 1.0,
   "avg_relevancy": 0.9834,
-  "avg_latency_ms": 0.095,
-  "p95_latency_ms": 0.196,
+  "avg_latency_ms": 0.115,
+  "p95_latency_ms": 0.321,
   "metrics": {
     "retrieval_relevance": 0.985,
     "citation_accuracy": 1.0,
@@ -17,8 +17,8 @@
     "requirement_extraction_completeness": 0.9653,
     "avg_faithfulness": 1.0,
     "avg_relevancy": 0.9834,
-    "avg_latency_ms": 0.095,
-    "p95_latency_ms": 0.196
+    "avg_latency_ms": 0.115,
+    "p95_latency_ms": 0.321
   },
   "results": [
     {
@@ -30,7 +30,7 @@
       "top_score": 0.3721,
       "relevancy": 1.0,
       "citation_match": true,
-      "latency_ms": 0.275
+      "latency_ms": 0.432
     },
     {
       "suite": "knowledge_qa",
@@ -41,7 +41,7 @@
       "top_score": 0.3406,
       "relevancy": 1.0,
       "citation_match": true,
-      "latency_ms": 0.194
+      "latency_ms": 0.321
     },
     {
       "suite": "knowledge_qa",
@@ -52,7 +52,7 @@
       "top_score": 0.41,
       "relevancy": 1.0,
       "citation_match": true,
-      "latency_ms": 0.189
+      "latency_ms": 0.225
     },
     {
       "suite": "knowledge_qa",
@@ -63,7 +63,7 @@
       "top_score": 0.6525,
       "relevancy": 1.0,
       "citation_match": true,
-      "latency_ms": 0.196
+      "latency_ms": 0.209
     },
     {
       "suite": "knowledge_qa",
@@ -74,7 +74,7 @@
       "top_score": 0.1196,
       "relevancy": 1.0,
       "citation_match": true,
-      "latency_ms": 0.19
+      "latency_ms": 0.198
     },
     {
       "suite": "knowledge_qa",
@@ -85,7 +85,7 @@
       "top_score": 0.1366,
       "relevancy": 1.0,
       "citation_match": true,
-      "latency_ms": 0.18
+      "latency_ms": 0.207
     },
     {
       "suite": "knowledge_qa",
@@ -96,7 +96,7 @@
       "top_score": 0.1618,
       "relevancy": 1.0,
       "citation_match": true,
-      "latency_ms": 0.172
+      "latency_ms": 0.182
     },
     {
       "suite": "knowledge_qa",
@@ -107,7 +107,7 @@
       "top_score": 0.5109,
       "relevancy": 0.85,
       "citation_match": true,
-      "latency_ms": 0.182
+      "latency_ms": 0.206
     },
     {
       "suite": "knowledge_qa",
@@ -118,7 +118,7 @@
       "top_score": 0.2367,
       "relevancy": 1.0,
       "citation_match": true,
-      "latency_ms": 0.183
+      "latency_ms": 0.188
     },
     {
       "suite": "knowledge_qa",
@@ -129,7 +129,7 @@
       "top_score": 0.4953,
       "relevancy": 1.0,
       "citation_match": true,
-      "latency_ms": 0.182
+      "latency_ms": 0.19
     },
     {
       "suite": "knowledge_qa",
@@ -140,7 +140,7 @@
       "top_score": 0.0,
       "relevancy": 1.0,
       "citation_match": null,
-      "latency_ms": 0.171
+      "latency_ms": 0.234
     },
     {
       "suite": "knowledge_qa",
@@ -151,7 +151,7 @@
       "top_score": 0.1039,
       "relevancy": 1.0,
       "citation_match": null,
-      "latency_ms": 0.195
+      "latency_ms": 0.216
     },
     {
       "suite": "email_classification",
@@ -159,7 +159,7 @@
       "passed": true,
       "expected_category": "How-to",
       "predicted_category": "How-to",
-      "latency_ms": 0.022
+      "latency_ms": 0.023
     },
     {
       "suite": "email_classification",
@@ -167,7 +167,7 @@
       "passed": true,
       "expected_category": "Troubleshooting",
       "predicted_category": "Troubleshooting",
-      "latency_ms": 0.015
+      "latency_ms": 0.016
     },
     {
       "suite": "email_classification",
@@ -175,7 +175,7 @@
       "passed": true,
       "expected_category": "Project requests",
       "predicted_category": "Project requests",
-      "latency_ms": 0.014
+      "latency_ms": 0.013
     },
     {
       "suite": "email_classification",
@@ -191,7 +191,7 @@
       "passed": true,
       "expected_category": "Complaints",
       "predicted_category": "Complaints",
-      "latency_ms": 0.014
+      "latency_ms": 0.013
     },
     {
       "suite": "email_classification",
@@ -199,7 +199,7 @@
       "passed": true,
       "expected_category": "Quote requests",
       "predicted_category": "Quote requests",
-      "latency_ms": 0.013
+      "latency_ms": 0.012
     },
     {
       "suite": "email_classification",
@@ -215,7 +215,7 @@
       "passed": true,
       "expected_category": "Other",
       "predicted_category": "Other",
-      "latency_ms": 0.014
+      "latency_ms": 0.013
     },
     {
       "suite": "email_classification",
@@ -239,7 +239,7 @@
       "passed": true,
       "expected_category": "Project requests",
       "predicted_category": "Project requests",
-      "latency_ms": 0.013
+      "latency_ms": 0.012
     },
     {
       "suite": "email_classification",
@@ -247,7 +247,7 @@
       "passed": true,
       "expected_category": "Complaints",
       "predicted_category": "Complaints",
-      "latency_ms": 0.014
+      "latency_ms": 0.013
     },
     {
       "suite": "meeting_scope",
@@ -256,7 +256,7 @@
       "completeness": 1.0,
       "feasibility_match": true,
       "predicted_feasibility": "existing_config",
-      "latency_ms": 0.194
+      "latency_ms": 0.237
     },
     {
       "suite": "meeting_scope",
@@ -265,7 +265,7 @@
       "completeness": 0.8333,
       "feasibility_match": true,
       "predicted_feasibility": "existing_config",
-      "latency_ms": 0.063
+      "latency_ms": 0.076
     },
     {
       "suite": "meeting_scope",
@@ -274,7 +274,7 @@
       "completeness": 1.0,
       "feasibility_match": true,
       "predicted_feasibility": "custom_development",
-      "latency_ms": 0.054
+      "latency_ms": 0.067
     },
     {
       "suite": "meeting_scope",
@@ -283,7 +283,7 @@
       "completeness": 0.8889,
       "feasibility_match": true,
       "predicted_feasibility": "existing_with_limitations",
-      "latency_ms": 0.05
+      "latency_ms": 0.062
     },
     {
       "suite": "meeting_scope",
@@ -292,7 +292,7 @@
       "completeness": 1.0,
       "feasibility_match": true,
       "predicted_feasibility": "existing_config",
-      "latency_ms": 0.05
+      "latency_ms": 0.079
     },
     {
       "suite": "meeting_scope",
@@ -301,7 +301,7 @@
       "completeness": 1.0,
       "feasibility_match": true,
       "predicted_feasibility": "existing_config",
-      "latency_ms": 0.047
+      "latency_ms": 0.062
     },
     {
       "suite": "meeting_scope",
@@ -310,7 +310,7 @@
       "completeness": 1.0,
       "feasibility_match": true,
       "predicted_feasibility": "requires_clarification",
-      "latency_ms": 0.046
+      "latency_ms": 0.058
     },
     {
       "suite": "meeting_scope",
@@ -319,7 +319,7 @@
       "completeness": 1.0,
       "feasibility_match": true,
       "predicted_feasibility": "existing_config",
-      "latency_ms": 0.047
+      "latency_ms": 0.058
     }
   ]
 }

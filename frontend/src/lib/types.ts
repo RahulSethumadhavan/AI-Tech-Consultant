@@ -8,6 +8,7 @@ export interface ProviderStatus {
   healthy: boolean;
   latencyMs: number | null;
   lastCheckedAt: string;
+  errorCategory?: string | null;
   errorMessage?: string | null;
 }
 
@@ -16,25 +17,33 @@ export interface HealthResponse {
   database: "connected" | "disconnected";
   pgvector: boolean;
   providers: ProviderStatus[];
-  mode: "live" | "demo";
+  mode: "live" | "offline";
 }
 
 export interface AuthUser {
   id: string;
   email: string;
   fullName: string;
-  role: "admin" | "consultant" | "viewer";
+  role: string;
 }
 
 export interface AuthTokenResponse {
   access_token: string;
   token_type: string;
+  expires_in_minutes?: number;
   user: AuthUser;
 }
 
 // --- Knowledge Brain Types ---
 export type SourceFileType = "pdf" | "docx" | "url" | "csv" | "txt" | "image";
 export type SourceIndexStatus = "indexed" | "processing" | "failed";
+
+export interface CollectionItem {
+  id: string;
+  name: string;
+  description?: string | null;
+  isDefault: boolean;
+}
 
 export interface DocumentPageData {
   pageNumber: number;
@@ -44,6 +53,7 @@ export interface DocumentPageData {
 
 export interface KnowledgeSource {
   id: string;
+  collectionId: string;
   title: string;
   fileType: SourceFileType;
   status: SourceIndexStatus;
@@ -52,6 +62,7 @@ export interface KnowledgeSource {
   sizeLabel: string;
   collectionName: string;
   sourceUrl?: string;
+  originalFilename?: string | null;
   updatedAt: string;
   pages: DocumentPageData[];
 }
@@ -72,6 +83,10 @@ export interface ChatMessage {
   content: string;
   createdAt: string;
   modelUsed?: string;
+  providerUsed?: string;
+  fallbackUsed?: boolean;
+  insufficientEvidence?: boolean;
+  escalationId?: string | null;
   citations?: CitationItem[];
   feedback?: "up" | "down" | null;
 }
@@ -81,6 +96,42 @@ export interface ChatThread {
   title: string;
   updatedAt: string;
   messages: ChatMessage[];
+}
+
+export interface EscalationItem {
+  id: string;
+  sourceEntityType: string;
+  sourceEntityId?: string | null;
+  reason: string;
+  severity: string;
+  status: string;
+  resolutionNotes?: string | null;
+  createdAt: string;
+  resolvedAt?: string | null;
+}
+
+export interface IngestionJobItem {
+  id: string;
+  sourceId: string;
+  jobType: string;
+  status: string;
+  totalSteps: number;
+  completedSteps: number;
+  errorMessage?: string | null;
+  createdAt: string;
+  finishedAt?: string | null;
+}
+
+export interface IngestionStatusSummary {
+  jobs: IngestionJobItem[];
+  summary: {
+    total: number;
+    queued: number;
+    running: number;
+    completed: number;
+    skipped: number;
+    failed: number;
+  };
 }
 
 export interface UsageTelemetry {
@@ -93,18 +144,9 @@ export interface UsageTelemetry {
 }
 
 // --- Email Assistant Types ---
-export type EmailCategory =
-  | "Presales Inquiry"
-  | "Architecture Review"
-  | "Security Questionnaire"
-  | "Scope Change Request"
-  | "Incident Escalation"
-  | "Pricing & SOW"
-  | "Timeline Update"
-  | "General Advisory";
-
+export type EmailCategory = string;
 export type UrgencyLevel = "Low" | "Medium" | "High" | "Critical";
-export type SentimentType = "Positive" | "Neutral" | "Concerned" | "Frustrated";
+export type SentimentType = string;
 export type RiskLevel = "Low" | "Moderate" | "Elevated";
 export type DraftStatus = "AI-Generated Draft" | "Human-Approved" | "Rejected" | "Escalated";
 
@@ -121,22 +163,33 @@ export interface EmailRecordItem {
   risk: RiskLevel;
   confidence: number;
   providerUsed: string;
+  draftId?: string;
   draftStatus: DraftStatus;
   draftSubject: string;
   draftBody: string;
   citations: CitationItem[];
+  validationWarnings?: string[];
   reviewedBy?: string;
   reviewedAt?: string;
   feedbackNotes?: string;
+}
+
+export interface CategoryStreak {
+  count: number;
+  consecutiveApprovals: number;
+  threshold: number;
+  thresholdReached: boolean;
 }
 
 export interface EmailStats {
   totalProcessed: number;
   pendingReview: number;
   approvedCount: number;
+  rejectedCount?: number;
   escalatedCount: number;
   consecutiveApprovals: number;
   consecutiveThreshold: number;
+  categoryBreakdown?: Record<string, CategoryStreak>;
 }
 
 // --- Meeting & Scope Types ---
@@ -153,7 +206,7 @@ export interface ScopeRequirement {
   code: string;
   title: string;
   classification: RequirementClassification;
-  priority: "Must" | "Should" | "Could";
+  priority: string;
   feasibility: FeasibilityStatus;
   feasibilityNote: string;
   citationRef?: CitationItem;
@@ -179,6 +232,18 @@ export interface ScopeDiffItem {
   hoursDelta: number;
 }
 
+export interface ScopeProjectSummary {
+  id: string;
+  name: string;
+  clientName: string;
+  status: string;
+  currentScopeVersionId?: string | null;
+  latestVersionId?: string | null;
+  latestVersionLabel?: string | null;
+  requirementsCount: number;
+  versionsCount: number;
+}
+
 export interface ScopeWorkspaceData {
   projectId: string;
   projectName: string;
@@ -186,6 +251,7 @@ export interface ScopeWorkspaceData {
   meetingDate: string;
   baselineLocked: boolean;
   baselineVersion: string;
+  latestVersionId?: string | null;
   transcriptSegments: {
     id: string;
     timestamp: string;
@@ -205,6 +271,8 @@ export interface EvaluationRunItem {
   datasetFile: string;
   runAt: string;
   totalCases: number;
+  passedCases?: number;
+  failedCases?: number;
   precisionAt5: number;
   groundedness: number;
   citationAccuracy: number;
@@ -235,8 +303,26 @@ export interface DashboardTelemetryPoint {
 
 export interface RecentActivityItem {
   id: string;
-  module: "Knowledge" | "Email" | "Scope" | "Eval";
+  module: "Knowledge" | "Email" | "Scope" | "Eval" | string;
   summary: string;
   timestamp: string;
-  status: "success" | "warning" | "info";
+  status: "success" | "warning" | "info" | string;
+}
+
+export interface DashboardSummaryData {
+  totalSources: number;
+  totalChunks: number;
+  ingestionJobs: number;
+  successfulIngestions: number;
+  failedIngestions: number;
+  knowledgeQueries: number;
+  emailDrafts: number;
+  emailApprovals: number;
+  pendingEmailReviews: number;
+  meetingsAnalyzed: number;
+  projectsCount: number;
+  scopeChanges: number;
+  telemetrySeries: DashboardTelemetryPoint[];
+  recentActivity: RecentActivityItem[];
+  providers: ProviderStatus[];
 }

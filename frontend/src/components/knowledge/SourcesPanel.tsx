@@ -12,6 +12,7 @@ import {
   FileCode,
   CheckSquare,
   Square,
+  Trash2,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -26,6 +27,7 @@ export interface SourcesPanelProps {
   onToggleSelect: (id: string) => void;
   onSelectAllToggle: () => void;
   onOpenSourceViewer: (sourceId: string) => void;
+  onRequestDeleteSource: (source: KnowledgeSource) => void;
   onOpenAddSource: () => void;
 }
 
@@ -53,6 +55,7 @@ export function SourcesPanel({
   onToggleSelect,
   onSelectAllToggle,
   onOpenSourceViewer,
+  onRequestDeleteSource,
   onOpenAddSource,
 }: SourcesPanelProps) {
   const [searchOpen, setSearchOpen] = React.useState(false);
@@ -78,7 +81,7 @@ export function SourcesPanel({
   const queriesPct = Math.min(100, Math.round((usage.queriesUsed / usage.queriesLimit) * 100));
 
   return (
-    <aside className="flex h-full w-[264px] shrink-0 flex-col border-r border-[#E2E8F0] bg-[#FFFFFF]">
+    <aside className="flex h-full w-[268px] shrink-0 flex-col border-r border-[#E2E8F0] bg-[#FFFFFF]">
       {/* Header */}
       <div className="flex h-12 shrink-0 items-center justify-between border-b border-[#E2E8F0] px-3">
         <div className="flex items-center gap-1.5">
@@ -176,7 +179,8 @@ export function SourcesPanel({
         <button
           type="button"
           onClick={onSelectAllToggle}
-          className="inline-flex items-center gap-1.5 font-medium text-[#475569] hover:text-[#0F172A] cursor-pointer"
+          disabled={filteredSources.length === 0}
+          className="inline-flex items-center gap-1.5 font-medium text-[#475569] hover:text-[#0F172A] disabled:opacity-50 cursor-pointer"
         >
           {allSelected ? (
             <CheckSquare className="h-3.5 w-3.5 text-[#2563EB]" strokeWidth={1.5} />
@@ -193,8 +197,12 @@ export function SourcesPanel({
       {/* Scrollable Source List */}
       <div className="flex-1 overflow-y-auto divide-y divide-[#E2E8F0]/60">
         {filteredSources.length === 0 ? (
-          <div className="px-4 py-8 text-center text-xs text-[#64748B]">
-            No sources match the active filter.
+          <div className="px-4 py-8 text-center text-xs text-[#64748B] space-y-2">
+            <p>No sources indexed yet.</p>
+            <Button variant="outline" size="xs" onClick={onOpenAddSource}>
+              <Plus className="h-3.5 w-3.5" strokeWidth={1.5} />
+              <span>Add first source</span>
+            </Button>
           </div>
         ) : (
           filteredSources.map((src) => {
@@ -211,7 +219,7 @@ export function SourcesPanel({
               <div
                 key={src.id}
                 className={cn(
-                  "flex items-start gap-2 px-3 py-2.5 transition-colors",
+                  "group flex items-start gap-2 px-3 py-2.5 transition-colors",
                   isViewing ? "bg-[#EFF6FF]/60" : "hover:bg-[#F8FAFC]"
                 )}
               >
@@ -258,6 +266,16 @@ export function SourcesPanel({
                     </div>
                   </div>
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => onRequestDeleteSource(src)}
+                  className="mt-0.5 hidden group-hover:inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#64748B] hover:bg-[#FEF2F2] hover:text-[#DC2626] cursor-pointer"
+                  aria-label={`Delete ${src.title}`}
+                  title="Delete source"
+                >
+                  <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                </button>
               </div>
             );
           })
@@ -274,7 +292,7 @@ export function SourcesPanel({
           <div className="flex items-center justify-between text-[11px]">
             <span className="text-[#64748B]">Storage</span>
             <span className="font-mono text-[#0F172A] tabular-nums">
-              {usage.storageUsedMb} / {usage.storageLimitMb} MB
+              {usage.storageUsedMb.toFixed(1)} / {usage.storageLimitMb} MB
             </span>
           </div>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E2E8F0]">

@@ -16,11 +16,21 @@ import {
   ArrowDown,
   BookOpen,
   FileText,
+  AlertTriangle,
+  Activity,
+  CheckCircle2,
   X,
 } from "lucide-react";
 import { cn, formatRelativeTime } from "@/lib/utils";
 import { Badge, Button, Tooltip, useToast } from "@/components/ui";
-import type { ChatMessage, ChatThread, CitationItem, KnowledgeSource } from "@/lib/types";
+import type {
+  ChatMessage,
+  ChatThread,
+  CitationItem,
+  EscalationItem,
+  IngestionStatusSummary,
+  KnowledgeSource,
+} from "@/lib/types";
 
 export interface ChatPanelProps {
   sourcesCollapsed: boolean;
@@ -32,12 +42,15 @@ export interface ChatPanelProps {
   allSources: KnowledgeSource[];
   activeCitation: CitationItem | null;
   isGenerating: boolean;
+  escalations: EscalationItem[];
+  ingestionStatus: IngestionStatusSummary | null;
   onSelectThread: (threadId: string) => void;
   onNewChat: () => void;
   onSendMessage: (question: string) => void;
   onRegenerate: (assistantMessageId: string) => void;
   onFeedback: (assistantMessageId: string, vote: "up" | "down") => void;
   onCitationClick: (citation: CitationItem) => void;
+  onResolveEscalation: (escalationId: string) => void;
 }
 
 const STARTER_PROMPTS = [
@@ -48,7 +61,6 @@ const STARTER_PROMPTS = [
 ];
 
 function injectCitationLinks(markdown: string): string {
-  // Replace [n] (not followed by '(' so existing markdown links are untouched) with [n](#cite-n)
   return markdown.replace(/\[(\d+)\](?!\()/g, "[$1](#cite-$1)");
 }
 
@@ -62,16 +74,19 @@ export function ChatPanel({
   allSources,
   activeCitation,
   isGenerating,
+  escalations,
+  ingestionStatus,
   onSelectThread,
   onNewChat,
   onSendMessage,
   onRegenerate,
   onFeedback,
   onCitationClick,
+  onResolveEscalation,
 }: ChatPanelProps) {
   const { toast } = useToast();
   const [composerText, setComposerText] = React.useState("");
-  const [historyOpen, setHistoryOpen] = React.useState(false);
+  const [drawerMode, setDrawerMode] = React.useState<"history" | "ops" | null>(null);
   const [historySearch, setHistorySearch] = React.useState("");
   const [showScrollBottom, setShowScrollBottom] = React.useState(false);
   const [scopeMenuOpen, setScopeMenuOpen] = React.useState(false);
@@ -123,11 +138,16 @@ export function ChatPanel({
     t.title.toLowerCase().includes(historySearch.toLowerCase())
   );
 
+  const openEscalations = escalations.filter((e) => e.status === "open");
+
   return (
     <section className="relative flex flex-1 min-w-0 h-full bg-[#FFFFFF]">
       {/* Slim Left Vertical Utility Rail */}
       <div className="flex w-11 shrink-0 flex-col items-center border-r border-[#E2E8F0] bg-[#F8FAFC] py-2.5 gap-2">
-        <Tooltip content={sourcesCollapsed ? "Expand sources panel" : "Collapse sources panel"} side="right">
+        <Tooltip
+          content={sourcesCollapsed ? "Expand sources panel" : "Collapse sources panel"}
+          side="right"
+        >
           <button
             type="button"
             onClick={onToggleSources}
@@ -156,10 +176,10 @@ export function ChatPanel({
         <Tooltip content="Search chat history" side="right">
           <button
             type="button"
-            onClick={() => setHistoryOpen((v) => !v)}
+            onClick={() => setDrawerMode((m) => (m === "history" ? null : "history"))}
             className={cn(
               "flex h-8 w-8 items-center justify-center rounded-md cursor-pointer",
-              historyOpen
+              drawerMode === "history"
                 ? "bg-[#EFF6FF] text-[#2563EB] border border-[#BFDBFE]"
                 : "text-[#64748B] hover:bg-[#FFFFFF] hover:text-[#0F172A] hover:border hover:border-[#E2E8F0]"
             )}
@@ -168,16 +188,35 @@ export function ChatPanel({
             <History className="h-4 w-4" strokeWidth={1.5} />
           </button>
         </Tooltip>
+
+        <Tooltip content="Escalations & ingestion jobs" side="right">
+          <button
+            type="button"
+            onClick={() => setDrawerMode((m) => (m === "ops" ? null : "ops"))}
+            className={cn(
+              "relative flex h-8 w-8 items-center justify-center rounded-md cursor-pointer",
+              drawerMode === "ops"
+                ? "bg-[#EFF6FF] text-[#2563EB] border border-[#BFDBFE]"
+                : "text-[#64748B] hover:bg-[#FFFFFF] hover:text-[#0F172A] hover:border hover:border-[#E2E8F0]"
+            )}
+            aria-label="Escalations and ingestion status"
+          >
+            <Activity className="h-4 w-4" strokeWidth={1.5} />
+            {openEscalations.length > 0 && (
+              <span className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-[#DC2626]" />
+            )}
+          </button>
+        </Tooltip>
       </div>
 
       {/* Chat History Popover Drawer */}
-      {historyOpen && (
-        <div className="absolute left-11 top-0 bottom-0 z-30 w-68 border-r border-[#E2E8F0] bg-[#FFFFFF] shadow-md flex flex-col">
+      {drawerMode === "history" && (
+        <div className="absolute left-11 top-0 bottom-0 z-30 w-72 border-r border-[#E2E8F0] bg-[#FFFFFF] shadow-md flex flex-col">
           <div className="flex h-12 items-center justify-between border-b border-[#E2E8F0] px-3">
             <span className="text-xs font-semibold text-[#0F172A]">Chat history</span>
             <button
               type="button"
-              onClick={() => setHistoryOpen(false)}
+              onClick={() => setDrawerMode(null)}
               className="rounded p-1 text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer"
               aria-label="Close history"
             >
@@ -194,25 +233,119 @@ export function ChatPanel({
             />
           </div>
           <div className="flex-1 overflow-y-auto divide-y divide-[#E2E8F0]/60">
-            {filteredThreads.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => {
-                  onSelectThread(t.id);
-                  setHistoryOpen(false);
-                }}
-                className={cn(
-                  "w-full px-3 py-2.5 text-left hover:bg-[#F8FAFC] cursor-pointer",
-                  activeThreadId === t.id && "bg-[#EFF6FF]/60"
-                )}
-              >
-                <p className="truncate text-xs font-medium text-[#0F172A]">{t.title}</p>
-                <p className="mt-0.5 text-[11px] text-[#64748B]">
-                  {t.messages.length} messages · {formatRelativeTime(t.updatedAt)}
-                </p>
-              </button>
-            ))}
+            {filteredThreads.length === 0 ? (
+              <p className="p-4 text-xs text-[#64748B]">No conversations recorded yet.</p>
+            ) : (
+              filteredThreads.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectThread(t.id);
+                    setDrawerMode(null);
+                  }}
+                  className={cn(
+                    "w-full px-3 py-2.5 text-left hover:bg-[#F8FAFC] cursor-pointer",
+                    activeThreadId === t.id && "bg-[#EFF6FF]/60"
+                  )}
+                >
+                  <p className="truncate text-xs font-medium text-[#0F172A]">{t.title}</p>
+                  <p className="mt-0.5 text-[11px] text-[#64748B]">
+                    {formatRelativeTime(t.updatedAt)}
+                  </p>
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Escalations & Ingestion Status Drawer */}
+      {drawerMode === "ops" && (
+        <div className="absolute left-11 top-0 bottom-0 z-30 w-80 border-r border-[#E2E8F0] bg-[#FFFFFF] shadow-md flex flex-col">
+          <div className="flex h-12 items-center justify-between border-b border-[#E2E8F0] px-3">
+            <span className="text-xs font-semibold text-[#0F172A]">
+              Escalations & ingestion jobs
+            </span>
+            <button
+              type="button"
+              onClick={() => setDrawerMode(null)}
+              className="rounded p-1 text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer"
+              aria-label="Close panel"
+            >
+              <X className="h-3.5 w-3.5" strokeWidth={1.5} />
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto p-3 space-y-4">
+            {/* Open Escalations */}
+            <div className="space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+                Open escalations ({openEscalations.length})
+              </p>
+              {openEscalations.length === 0 ? (
+                <p className="text-xs text-[#64748B]">No open Knowledge Brain escalations.</p>
+              ) : (
+                openEscalations.map((esc) => (
+                  <div
+                    key={esc.id}
+                    className="rounded-md border border-[#FDE68A] bg-[#FFFBEB] p-2.5 text-xs space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <Badge variant="warning">{esc.severity}</Badge>
+                      <span className="font-mono text-[10px] text-[#64748B]">
+                        {formatRelativeTime(esc.createdAt)}
+                      </span>
+                    </div>
+                    <p className="text-[#0F172A] leading-relaxed">{esc.reason}</p>
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      onClick={() => onResolveEscalation(esc.id)}
+                    >
+                      <CheckCircle2 className="h-3 w-3 text-[#16A34A]" strokeWidth={1.5} />
+                      <span>Resolve</span>
+                    </Button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Ingestion Jobs */}
+            <div className="space-y-2 pt-2 border-t border-[#E2E8F0]">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+                Recent ingestion jobs ({ingestionStatus?.summary.total ?? 0})
+              </p>
+              {!ingestionStatus || ingestionStatus.jobs.length === 0 ? (
+                <p className="text-xs text-[#64748B]">No ingestion jobs recorded yet.</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {ingestionStatus.jobs.slice(0, 8).map((job) => (
+                    <div
+                      key={job.id}
+                      className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-2 text-[11px]"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-medium text-[#0F172A]">{job.jobType}</span>
+                        <Badge
+                          variant={
+                            job.status === "completed"
+                              ? "success"
+                              : job.status === "failed"
+                                ? "error"
+                                : "neutral"
+                          }
+                        >
+                          {job.status}
+                        </Badge>
+                      </div>
+                      <p className="mt-1 font-mono text-[10px] text-[#64748B]">
+                        Steps {job.completedSteps}/{job.totalSteps} · {formatRelativeTime(job.createdAt)}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -272,6 +405,15 @@ export function ChatPanel({
                 return (
                   <div key={msg.id} className="flex flex-col items-start gap-2">
                     <div className="w-full rounded-xl rounded-tl-xs border border-[#E2E8F0] bg-[#F1F5F9] px-4 py-3.5 text-[13px] text-[#0F172A] leading-relaxed">
+                      {msg.insufficientEvidence && (
+                        <div className="mb-3 flex items-center gap-2 rounded border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E]">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#D97706]" strokeWidth={1.5} />
+                          <span>
+                            Insufficient grounded evidence in selected sources — escalation logged for consultant review.
+                          </span>
+                        </div>
+                      )}
+
                       <ReactMarkdown
                         remarkPlugins={[remarkGfm]}
                         components={{
@@ -438,6 +580,11 @@ export function ChatPanel({
                           {msg.modelUsed}
                         </Badge>
                       )}
+                      {msg.fallbackUsed && (
+                        <Badge variant="warning" className="font-mono text-[10px]">
+                          Fallback used
+                        </Badge>
+                      )}
                     </div>
                   </div>
                 );
@@ -500,11 +647,7 @@ export function ChatPanel({
                       Use checkboxes in the Sources panel to restrict retrieval to specific documents.
                     </p>
                     <div className="mt-2 flex justify-end">
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        onClick={() => setScopeMenuOpen(false)}
-                      >
+                      <Button variant="ghost" size="xs" onClick={() => setScopeMenuOpen(false)}>
                         Close
                       </Button>
                     </div>

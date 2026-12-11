@@ -2,27 +2,25 @@
 
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { RefreshCw, CheckCircle2, AlertTriangle, Save } from "lucide-react";
-import { apiClient } from "@/lib/api";
+import { RefreshCw, CheckCircle2, AlertTriangle, Save, Database } from "lucide-react";
+import { OfflineError, apiClient } from "@/lib/api";
 import { DEMO_HEALTH, DEMO_SETTINGS } from "@/lib/mock-data";
 import type { ProviderStatus, WorkspaceSettings } from "@/lib/types";
-import { Badge, Button, Input, Select, useToast } from "@/components/ui";
+import { Badge, Button, ErrorBanner, Input, Select, useToast } from "@/components/ui";
 
 export default function SettingsPage() {
   const { toast } = useToast();
 
-  const { data: providersRes } = useQuery({
+  const providersQuery = useQuery({
     queryKey: ["settings-providers"],
-    queryFn: () => apiClient.getProviderStatuses(),
+    queryFn: () => apiClient.getProviderSettings(),
   });
 
-  const { data: settingsRes } = useQuery({
-    queryKey: ["settings-workspace"],
-    queryFn: () => apiClient.getSettings(),
-  });
+  const isOffline = providersQuery.data?.isOffline ?? false;
 
   const [providers, setProviders] = React.useState<ProviderStatus[]>(DEMO_HEALTH.providers);
   const [checking, setChecking] = React.useState(false);
+  const [reindexing, setReindexing] = React.useState(false);
 
   const [settings, setSettings] = React.useState<WorkspaceSettings>(DEMO_SETTINGS);
   const [domainsInput, setDomainsInput] = React.useState(
@@ -30,28 +28,72 @@ export default function SettingsPage() {
   );
 
   React.useEffect(() => {
-    if (providersRes?.data) setProviders(providersRes.data);
-  }, [providersRes]);
-
-  React.useEffect(() => {
-    if (settingsRes?.data) {
-      setSettings(settingsRes.data);
-      setDomainsInput(settingsRes.data.crawlAllowedDomains.join(", "));
+    if (providersQuery.data?.data) {
+      setProviders(providersQuery.data.data.providers);
+      setSettings((prev) => ({
+        ...prev,
+        embeddingModel:
+          providersQuery.data.data.embeddingModel ===
+          "sentence-transformers/all-MiniLM-L6-v2"
+            ? "sentence-transformers/all-MiniLM-L6-v2"
+            : "BAAI/bge-small-en-v1.5",
+        embeddingDimension: providersQuery.data.data.embeddingDimension || 384,
+      }));
     }
-  }, [settingsRes]);
+  }, [providersQuery.data]);
 
   const handleCheckProviders = async () => {
     setChecking(true);
-    const res = await apiClient.checkProviders();
-    setProviders(res.data);
-    setChecking(false);
-    toast({
-      title: "Provider health checked",
-      description: res.isDemoFallback
-        ? "Verified demo provider configuration (backend offline)."
-        : "Live Gemini & Groq endpoints responded.",
-      variant: "success",
-    });
+    try {
+      const res = await apiClient.checkProviders();
+      setProviders(res.data);
+      toast({
+        title: "Provider health checked",
+        description: res.isOffline
+          ? "Offline preview mode (backend unreachable)."
+          : "Live Gemini & Groq endpoints probed.",
+        variant: "success",
+      });
+    } catch (err) {
+      toast({
+        title: "Connectivity probe failed",
+        description: err instanceof Error ? err.message : "Error",
+        variant: "error",
+      });
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const handleReindex = async () => {
+    setReindexing(true);
+    try {
+      const res = await apiClient.reindexKnowledge({
+        modelName: settings.embeddingModel,
+        force: true,
+      });
+      toast({
+        title: "Knowledge Brain re-indexed",
+        description: `Re-embedded ${res.reindexedChunks}/${res.totalInspected} chunks (${res.model}, ${res.dimension} dims).`,
+        variant: "success",
+      });
+    } catch (err) {
+      if (err instanceof OfflineError) {
+        toast({
+          title: "Offline Preview Mode",
+          description: "Start the backend to trigger POST /api/v1/knowledge/reindex.",
+          variant: "warning",
+        });
+      } else {
+        toast({
+          title: "Re-index failed",
+          description: err instanceof Error ? err.message : "Authentication or DB error",
+          variant: "error",
+        });
+      }
+    } finally {
+      setReindexing(false);
+    }
   };
 
   const handleSaveSettings = (e: React.FormEvent) => {
@@ -62,14 +104,22 @@ export default function SettingsPage() {
       .filter(Boolean);
     setSettings((prev) => ({ ...prev, crawlAllowedDomains: cleanedDomains }));
     toast({
-      title: "Workspace settings saved",
-      description: `Embedding model set to ${settings.embeddingModel}.`,
+      title: "Preferences updated",
+      description: `Selected ${settings.embeddingModel}. Use "Re-index chunks" to apply embedding changes to stored vectors.`,
       variant: "success",
     });
   };
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
+      {isOffline && (
+        <ErrorBanner
+          variant="warning"
+          title="Offline Preview Mode — Backend unreachable"
+          description={`Displaying local provider defaults until ${apiClient.baseUrl} is running.`}
+        />
+      )}
+
       {/* Provider Health Section */}
       <div className="rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -108,7 +158,7 @@ export default function SettingsPage() {
                   <span className="text-sm font-semibold text-[#0F172A]">{p.label}</span>
                 </div>
                 <Badge variant={p.healthy ? "success" : "warning"}>
-                  {p.healthy ? "Healthy" : "Degraded"}
+                  {p.healthy ? "Healthy" : p.configured ? "Degraded" : "Not configured"}
                 </Badge>
               </div>
               <div className="grid grid-cols-2 gap-2 text-xs pt-1">
@@ -123,6 +173,9 @@ export default function SettingsPage() {
                   </p>
                 </div>
               </div>
+              {p.errorMessage && (
+                <p className="text-[11px] text-[#D97706]">{p.errorMessage}</p>
+              )}
             </div>
           ))}
         </div>
@@ -133,13 +186,25 @@ export default function SettingsPage() {
         onSubmit={handleSaveSettings}
         className="rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] p-5 space-y-5"
       >
-        <div>
-          <h2 className="text-sm font-semibold text-[#0F172A]">
-            Local embeddings & scheduled crawl
-          </h2>
-          <p className="text-xs text-[#64748B]">
-            Sentence-transformers execute locally inside the backend so client files stay private.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-[#0F172A]">
+              Local embeddings & scheduled crawl
+            </h2>
+            <p className="text-xs text-[#64748B]">
+              Sentence-transformers execute locally inside the backend so client files stay private.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            loading={reindexing}
+            onClick={() => void handleReindex()}
+          >
+            <Database className="h-3.5 w-3.5" strokeWidth={1.5} />
+            <span>Re-index chunks</span>
+          </Button>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -153,7 +218,10 @@ export default function SettingsPage() {
               }))
             }
             options={[
-              { label: "BAAI/bge-small-en-v1.5 (384-dim, Recommended)", value: "BAAI/bge-small-en-v1.5" },
+              {
+                label: "BAAI/bge-small-en-v1.5 (384-dim, Recommended)",
+                value: "BAAI/bge-small-en-v1.5",
+              },
               {
                 label: "sentence-transformers/all-MiniLM-L6-v2 (384-dim)",
                 value: "sentence-transformers/all-MiniLM-L6-v2",
@@ -204,7 +272,7 @@ export default function SettingsPage() {
                 emailAutoDraftThreshold: Number(e.target.value) || 5,
               }))
             }
-            hint="Unedited approvals required per category before autonomous send eligibility."
+            hint="Unedited approvals required per category before autonomous eligibility."
           />
 
           <div className="flex items-center justify-between rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5">
@@ -228,7 +296,7 @@ export default function SettingsPage() {
         <div className="flex justify-end pt-2 border-t border-[#E2E8F0]">
           <Button type="submit" variant="primary" size="sm">
             <Save className="h-3.5 w-3.5" strokeWidth={1.5} />
-            <span>Save configuration</span>
+            <span>Save preferences</span>
           </Button>
         </div>
       </form>

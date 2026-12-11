@@ -10,12 +10,16 @@ import {
   X,
   FileText,
   ExternalLink,
+  Download,
 } from "lucide-react";
-import { Badge, Tooltip } from "@/components/ui";
-import type { CitationItem, KnowledgeSource } from "@/lib/types";
+import { Badge, Skeleton, Tooltip, useToast } from "@/components/ui";
+import { apiClient } from "@/lib/api";
+import type { CitationItem, DocumentPageData, KnowledgeSource } from "@/lib/types";
 
 export interface DocumentViewerPanelProps {
   source: KnowledgeSource;
+  pages: DocumentPageData[];
+  loadingPages?: boolean;
   currentPage: number;
   activeCitation: CitationItem | null;
   widthPercent: number;
@@ -33,14 +37,13 @@ function renderHighlightedText(
   citationExcerpt: string | null,
   searchQuery: string
 ): React.ReactNode {
-  const paragraphs = text.split("\n\n");
+  const paragraphs = text.split(/\n\n+/);
 
   const highlightSegment = (segment: string, keyPrefix: string): React.ReactNode => {
     const cleanExcerpt = citationExcerpt?.trim();
     const cleanQuery = searchQuery.trim();
 
-    // First try exact citation passage highlight (#FEF08A)
-    if (cleanExcerpt && cleanExcerpt.length > 8) {
+    if (cleanExcerpt && cleanExcerpt.length > 6) {
       const idx = segment.toLowerCase().indexOf(cleanExcerpt.toLowerCase());
       if (idx !== -1) {
         const before = segment.slice(0, idx);
@@ -57,7 +60,6 @@ function renderHighlightedText(
         );
       }
 
-      // Fuzzy sentence overlap fallback if excerpt is a substring of a sentence
       const snippetToken = cleanExcerpt.slice(0, Math.min(48, cleanExcerpt.length));
       const tokenIdx = segment.toLowerCase().indexOf(snippetToken.toLowerCase());
       if (tokenIdx !== -1) {
@@ -74,7 +76,6 @@ function renderHighlightedText(
       }
     }
 
-    // In-document search highlight
     if (cleanQuery) {
       const regex = new RegExp(`(${escapeRegExp(cleanQuery)})`, "gi");
       const parts = segment.split(regex);
@@ -103,6 +104,8 @@ function renderHighlightedText(
 
 export function DocumentViewerPanel({
   source,
+  pages,
+  loadingPages = false,
   currentPage,
   activeCitation,
   widthPercent,
@@ -110,6 +113,7 @@ export function DocumentViewerPanel({
   onPageChange,
   onClose,
 }: DocumentViewerPanelProps) {
+  const { toast } = useToast();
   const [zoom, setZoom] = React.useState(92);
   const [docSearchOpen, setDocSearchOpen] = React.useState(false);
   const [docSearchQuery, setDocSearchQuery] = React.useState("");
@@ -128,7 +132,7 @@ export function DocumentViewerPanel({
       mark?.scrollIntoView({ behavior: "smooth", block: "center" });
     }, 80);
     return () => window.clearTimeout(timer);
-  }, [activeCitation, currentPage]);
+  }, [activeCitation, currentPage, pages]);
 
   React.useEffect(() => {
     const onMouseMove = (e: MouseEvent) => {
@@ -148,9 +152,11 @@ export function DocumentViewerPanel({
     };
   }, [onWidthPercentChange]);
 
-  const totalPages = Math.max(1, source.pages.length);
+  const effectivePages = pages.length > 0 ? pages : source.pages;
+  const totalPages = Math.max(1, effectivePages.length || source.pagesCount || 1);
   const safePage = Math.min(totalPages, Math.max(1, currentPage));
-  const pageData = source.pages.find((p) => p.pageNumber === safePage) ?? source.pages[0];
+  const pageData =
+    effectivePages.find((p) => p.pageNumber === safePage) ?? effectivePages[0] ?? null;
 
   const matchingExcerpt =
     activeCitation &&
@@ -165,6 +171,24 @@ export function DocumentViewerPanel({
       onPageChange(Math.min(totalPages, Math.max(1, parsed)));
     } else {
       setPageInput(String(safePage));
+    }
+  };
+
+  const handleDownloadOriginal = async () => {
+    try {
+      await apiClient.downloadDocumentFile(
+        source.id,
+        source.originalFilename || `${source.title}.txt`
+      );
+    } catch (err) {
+      toast({
+        title: "Download unavailable",
+        description:
+          err instanceof Error
+            ? err.message
+            : "Original file download requires a live backend session.",
+        variant: "warning",
+      });
     }
   };
 
@@ -203,6 +227,17 @@ export function DocumentViewerPanel({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          <Tooltip content="Download source file">
+            <button
+              type="button"
+              onClick={() => void handleDownloadOriginal()}
+              className="inline-flex h-7 w-7 items-center justify-center rounded text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer"
+              aria-label="Download source file"
+            >
+              <Download className="h-3.5 w-3.5" strokeWidth={1.5} />
+            </button>
+          </Tooltip>
+
           {/* In-Doc Search */}
           <Tooltip content="Search inside document">
             <button
@@ -338,7 +373,14 @@ export function DocumentViewerPanel({
             </span>
           </div>
 
-          {pageData ? (
+          {loadingPages ? (
+            <div className="space-y-3">
+              <Skeleton className="h-5 w-2/3" />
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-5/6" />
+            </div>
+          ) : pageData ? (
             <>
               <h3 className="mb-4 text-[1.05em] font-semibold text-[#0F172A]">
                 {pageData.heading}

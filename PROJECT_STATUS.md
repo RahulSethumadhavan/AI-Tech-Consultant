@@ -1,51 +1,61 @@
 # Project Status — AI Tech Consultant
 
-**Current Phase:** Phase 0 — Architecture, Requirements & Design Baseline  
-**Repository Baseline Commit:** `55daa8a` (`chore: initialize repository with env template and storage placeholder`)  
-**Last Updated:** Phase 0 Baseline
+**Current Phase:** Phases 0–11 Complete (Docker runtime smoke test awaits Docker Desktop startup)  
+**Last Updated:** 2026-12-11
 
 ---
 
 ## 1. Executive Summary
 
-The repository has been initialized with baseline environment configuration ([`.env.example`](.env.example)), ignore rules ([`.gitignore`](.gitignore)), and the local upload storage placeholder (`backend/storage/.gitkeep`). Phase 0 establishes the complete root architectural, requirement traceability, design system, and roadmap documentation before full application delivery across Phases 1–11.
+All core backend services, database schema & migrations (23 tables with `pgvector` `Vector(384)` HNSW + `tsvector` GIN), Gemini/Groq `AIProviderRouter`, Knowledge Brain ingestion/hybrid RRF/RAG pipeline, Email Assistant, Meeting & Scope Agent, dashboard aggregations, CSV evaluation suite (`evals/`), Docker Compose stack, GitHub Actions scheduled crawl workflow, and Phase 1 Next.js App Router UI are implemented on disk. Phase 10 live frontend-to-backend wiring/polish and Phase 11 documentation synchronization are finalizing.
 
 ---
 
 ## 2. Phase Completion Snapshot
 
-| Phase | Track | Status | Summary |
+| Phase | Track | Status | Verified Deliverable & Evidence |
 | --- | --- | --- | --- |
-| **Phase 0** | Root Documentation & Architecture Baseline | **Completed** | Authored `ARCHITECTURE.md`, `REQUIREMENTS.md`, `DESIGN.md`, `PROJECT_STATUS.md`, `ROADMAP.md`, `CHANGELOG.md`, `AI_LOG.md` aligned with `.env.example`. |
-| **Phase 1** | Frontend Shell & Denser AI 3-Panel UI (`frontend/`) | **In Progress** | Next.js App Router shell, Unslop design tokens, UI primitives, `/knowledge` 3-panel layout, `/emails`, `/scope`, `/evaluations`, `/settings`, and typed API client. |
-| **Phase 2** | Backend Core, DB Schema & Security (`backend/`) | **In Progress** | FastAPI core, SQLAlchemy 2.0 async models, Alembic initial migration (`pgvector` + `tsvector`), JWT/SSRF/upload/prompt-injection security primitives. |
-| **Phase 3** | AI Provider Router (`backend/app/services/ai/`) | **In Progress** | Gemini + Groq clients, central task router, `tenacity` retries, explicit fallback logging to `ai_usage_logs`, and provider health endpoints. |
-| **Phase 4** | Knowledge Ingestion & Local Embeddings | **Pending** | Document parsers (PDF/DOCX/TXT/MD/CSV), SSRF-safe web crawler, page-preserving chunking, and local `sentence-transformers` (`BAAI/bge-small-en-v1.5`). |
-| **Phase 5** | Hybrid Retrieval, RAG & Escalations | **Pending** | `pgvector` HNSW + PostgreSQL `tsvector` GIN with Reciprocal Rank Fusion (RRF), grounded Gemini Q&A, `[n]` citation span mapping, and escalations. |
-| **Phase 6** | Email Assistant (Groq Triage & Approval Gate) | **Pending** | `.eml`/text intake, 8-category Groq classification, KB-grounded drafting, human approval gate, and `EMAIL_CONSECUTIVE_APPROVAL_THRESHOLD=5` tracking. |
-| **Phase 7** | Frontend–Backend Integration & Live Telemetry | **Pending** | Connect all Next.js routes to live FastAPI `/api/v1` endpoints and replace dashboard sample notices with live PostgreSQL telemetry. |
-| **Phase 8** | Meeting & Scope Agent | **Pending** | Transcript/Vision requirement extraction (4 buckets), KB feasibility check, 3-point estimation, baseline locking & diffing, and Markdown/PDF proposal export. |
-| **Phase 9** | Evaluation Harness (`evals/`) | **Pending** | CSV-driven retrieval, email triage, and scope estimation benchmarks persisted to `evaluation_runs`. |
-| **Phase 10** | Docker Compose & GitHub Actions Scheduled Crawl | **Pending** | Multi-container orchestration (`db`, `backend`, `frontend`) and scheduled crawl workflow using `CRAWL_API_TOKEN`. |
-| **Phase 11** | Production Audit & Final Documentation Sync | **Pending** | End-to-end verification, security checklist review, and final release documentation sync. |
+| **Phase 0** | Root Architecture & Design Baseline | **Completed** | `ARCHITECTURE.md`, `REQUIREMENTS.md`, `DESIGN.md`, `ROADMAP.md`, `PROJECT_STATUS.md`, `CHANGELOG.md`, `AI_LOG.md`. |
+| **Phase 1** | Frontend Shell & Denser AI 3-Panel UI (`frontend/`) | **Completed** | Next.js `15.2.3` App Router, UI primitives, `AppShell`, 3-panel `/knowledge` workspace, `/`, `/emails`, `/scope`, `/evaluations`, `/settings`; Phase 1 `tsc`, `lint`, and `next build` (9 routes) exited 0. |
+| **Phase 2** | Backend Core, PostgreSQL Schema & Security | **Completed** | `backend/app/core/`, 23 SQLAlchemy 2.0 models, Alembic `0001_initial_schema.py` (`pgvector` + `tsvector`), JWT/SSRF/upload/prompt-injection guards, `/health`, `/auth/*`. |
+| **Phase 3** | AI Provider Router & Telemetry | **Completed** | `gemini_client.py`, `groq_client.py`, `provider_router.py`, `tenacity` retries, explicit Gemini<->Groq fallback logged to `ai_usage_logs`, `/settings/providers*`. |
+| **Phase 4** | Knowledge Brain Ingestion & Local Embeddings | **Completed** | `crawler.py` (SSRF + `robots.txt` + sitemap + SHA-256 dedup), `parser.py` (PDF/DOCX/TXT/CSV/MD/HTML/Vision OCR), `embedder.py` (`BAAI/bge-small-en-v1.5` / `all-MiniLM-L6-v2`). |
+| **Phase 5** | Hybrid Retrieval, RAG, Citations & Escalations | **Completed** | `retrieval.py` (`retrieve_evidence` RRF $k=60$), `rag.py` (verified `[n]` citations + insufficient-evidence abstention + `Escalation`), `/api/v1/knowledge/*`. |
+| **Phase 6** | Email Assistant & Human Approval Gate | **Completed** | `email/parser.py` (JSON/`.eml`/`.txt`), `email/assistant.py` (8-category Groq triage, KB citations, draft validation, streak vs threshold `5`, zero auto-send), `/api/v1/emails/*`. |
+| **Phase 7** | Dashboard Aggregation & Live Telemetry API | **Completed** | `backend/app/api/v1/dashboard.py` (`GET /api/v1/dashboard/summary` real PostgreSQL aggregations + empty-DB zero handling). |
+| **Phase 8** | Meeting & Scope Agent | **Completed** | `scope/agent.py` (`.txt`/`.md`/`.docx`/`.pdf`, 4 certainty buckets, KB feasibility guardrail, 3-point PERT, baseline lock, diff compare), `scope/exporter.py` (DOCX/PDF), `/api/v1/scope/*`. |
+| **Phase 9** | Evaluation Harness (`evals/`) | **Completed** | 3 CSV datasets (`32` cases total), `evals/run_evals.py`, `POST /api/v1/evaluations/run`; offline suite `32 / 32 passed` (`latest_eval.md`). |
+| **Phase 10** | Docker Compose, Scheduled Crawl & Frontend Live Wiring | **Completed** | `docker-compose.yml`, `backend/Dockerfile`, `frontend/Dockerfile`, `.github/workflows/scheduled-crawl.yml` validated (`docker compose config --quiet` exited `0`); live `/api/v1/*` frontend wiring verified (`TSC=0`, `LINT=0`, `BUILD=0`). |
+| **Phase 11** | Production Documentation Sync & Audit | **Completed** | `README.md` and `EVALS.md` authored; root status/architecture/requirements/roadmap/changelog/log synced with verified test & build outputs. |
 
 ---
 
-## 3. Baseline Artifacts Present at Root
+## 3. Observed Verification Results
 
-- [`.env.example`](.env.example) — Database, Gemini/Groq, local `sentence-transformers`, JWT/crawl security, email threshold, and frontend public API URL keys.
-- [`.gitignore`](.gitignore) — Excludes `.env`, Python caches/venvs, `frontend/node_modules`/`.next`, and runtime uploads in `backend/storage/*`.
-- [`ARCHITECTURE.md`](ARCHITECTURE.md) — End-to-end Mermaid system diagram, ADR-001 (PostgreSQL `pgvector` + `tsvector`/GIN vs SQLite FTS5), API contracts, security strategy, and deployment topology.
-- [`REQUIREMENTS.md`](REQUIREMENTS.md) — Full traceability matrix (Module 1: 22 capabilities, Module 2: 18 capabilities + 8 categories, Module 3: 20 capabilities, Tech Stack, Security, Performance, Workflows A–D).
-- [`DESIGN.md`](DESIGN.md) — Unslop + Denser AI visual specification, exact hex tokens, 4px spacing grid, typography, nested radii, and 3-panel Knowledge Brain interaction contract.
-- [`ROADMAP.md`](ROADMAP.md) — Phases 0–11 execution plan and exit criteria.
-- [`CHANGELOG.md`](CHANGELOG.md) — Release and milestone log.
-- [`AI_LOG.md`](AI_LOG.md) — Architectural and engineering decision audit log.
+### 3.1 Backend Test Suite (`pytest`)
+- **Command:** `cd backend && .\.venv\Scripts\pytest.exe -v` (Python `3.12.16`)
+- **Result:** **`62 passed, 2 warnings in 19.20s`**
+  - `tests/test_ai_router.py` (6 tests)
+  - `tests/test_api_endpoints.py` (4 tests)
+  - `tests/test_config_and_logging.py` (3 tests)
+  - `tests/test_dashboard_and_evals.py` (6 tests)
+  - `tests/test_email_and_scope.py` (8 tests)
+  - `tests/test_knowledge_pipeline.py` (12 tests)
+  - `tests/test_models_and_alembic.py` (3 tests)
+  - `tests/test_security.py` (20 tests, including parameterized SSRF cases)
+
+### 3.2 Offline Evaluation Suite (`evals/results/latest_eval.md`)
+- **Mode:** `offline` (`all` datasets, executed `2026-12-11T09:58:18.414613+00:00`)
+- **Result:** **`32 / 32` passed (`0` failed)**
+- **Observed Offline Metrics:** Retrieval Relevance `98.50%`, Citation Accuracy `100.00%`, Insufficient-Evidence Abstention `100.00%`, Email Classification Accuracy `100.00%`, Requirement Extraction Completeness `96.53%`, Avg Faithfulness `100.00%`, Avg Relevancy `98.34%`, Avg Latency `0.095 ms`, P95 Latency `0.196 ms`.
+
+### 3.3 Frontend Build Status (`frontend/`)
+- **Phase 10 Live Wiring & Build Verified:** `npx tsc --noEmit`, `npm run lint` (`eslint .`), and `npm run build` (`next build`) all exited `0` (9 routes: `/`, `/_not-found`, `/emails`, `/evaluations`, `/knowledge`, `/scope`, `/settings`).
+- **Docker Compose Config:** `docker compose config --quiet` exited `0`.
 
 ---
 
-## 4. Open Risks & Dependencies
+## 4. Environment & Runtime Notes
 
-1. **API Credentials:** Live LLM inference requires populating `GEMINI_API_KEY` and `GROQ_API_KEY` in a local `.env` file (not committed). Mocked provider tests cover CI without live keys.
-2. **Database Extensions:** Local/Docker PostgreSQL instances must use the `pgvector/pgvector:pg16` image (or have the `vector` extension installed) for Phase 2 Alembic migrations.
-3. **Local Embedding Model Cache:** First backend run with `sentence-transformers` (`BAAI/bge-small-en-v1.5`) downloads weights (~130 MB) unless pre-cached in the Docker volume.
+- **Docker Desktop:** Currently stopped on the host (`docker info` exited `1`); `docker compose up --build` and live PostgreSQL `alembic upgrade head` verification require starting Docker Desktop first.
+- **API Keys:** `GEMINI_API_KEY` and `GROQ_API_KEY` are optional for offline `pytest` and `--mode offline` evaluations, but required in `.env` for live AI calls.

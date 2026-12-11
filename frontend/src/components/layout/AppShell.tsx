@@ -114,8 +114,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   });
 
   const { data: sourcesResult } = useQuery({
-    queryKey: ["sources-summary"],
-    queryFn: () => apiClient.getSources(),
+    queryKey: ["sources-summary", isAuthenticated],
+    queryFn: async () => {
+      try {
+        return await apiClient.getSources();
+      } catch {
+        return { data: [], isOffline: false };
+      }
+    },
   });
 
   const pendingReviews =
@@ -127,7 +133,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const providersHealthy =
     healthResult?.data.providers.every((p) => p.configured && p.healthy) ?? true;
-  const isBackendLive = healthResult ? !healthResult.isDemoFallback : false;
+  const isBackendLive = healthResult ? !healthResult.isOffline : false;
 
   const currentMeta = ROUTE_TITLES[pathname] ?? {
     title: "AI Tech Consultant",
@@ -158,23 +164,39 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   });
 
   const onLoginSubmit = async (values: LoginFormValues) => {
-    await login(values.email, values.password);
-    setAuthDialogOpen(false);
-    toast({
-      title: "Signed in",
-      description: `Authenticated as ${values.email}`,
-      variant: "success",
-    });
+    try {
+      await login(values.email, values.password);
+      setAuthDialogOpen(false);
+      toast({
+        title: "Signed in",
+        description: `Authenticated as ${values.email}`,
+        variant: "success",
+      });
+    } catch (err) {
+      toast({
+        title: "Authentication failed",
+        description: err instanceof Error ? err.message : "Invalid credentials",
+        variant: "error",
+      });
+    }
   };
 
   const handleDevLogin = async () => {
-    await devLogin();
-    setAuthDialogOpen(false);
-    toast({
-      title: "Dev session active",
-      description: "Signed in with local consultant JWT token.",
-      variant: "success",
-    });
+    try {
+      await devLogin();
+      setAuthDialogOpen(false);
+      toast({
+        title: "Dev session active",
+        description: "Signed in with local consultant JWT token.",
+        variant: "success",
+      });
+    } catch (err) {
+      toast({
+        title: "Dev login failed",
+        description: err instanceof Error ? err.message : "Unable to start dev session",
+        variant: "error",
+      });
+    }
   };
 
   const filteredNav = NAV_ITEMS.filter(
@@ -275,7 +297,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       isBackendLive ? "bg-[#16A34A]" : "bg-[#D97706]"
                     )}
                   />
-                  {isBackendLive ? "Live" : "Demo"}
+                  {isBackendLive ? "Live" : "Offline Preview"}
                 </span>
               </div>
               <p className="mt-0.5 truncate font-mono text-[10px] text-[#64748B]">
@@ -313,7 +335,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </h1>
               {!isBackendLive && (
                 <Badge variant="warning" className="hidden sm:inline-flex">
-                  Sample preview
+                  Offline Preview Mode
                 </Badge>
               )}
             </div>

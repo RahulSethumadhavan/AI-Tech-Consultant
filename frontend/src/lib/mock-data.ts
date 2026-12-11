@@ -16,7 +16,7 @@ export const DEMO_HEALTH: HealthResponse = {
   status: "degraded",
   database: "disconnected",
   pgvector: false,
-  mode: "demo",
+  mode: "offline",
   providers: [
     {
       provider: "gemini",
@@ -51,6 +51,7 @@ export const DEMO_USAGE_TELEMETRY: UsageTelemetry = {
 export const DEMO_SOURCES: KnowledgeSource[] = [
   {
     id: "src-arch-spec",
+    collectionId: "col-arch",
     title: "Enterprise RAG Architecture & Security Spec v2.4.pdf",
     fileType: "pdf",
     status: "indexed",
@@ -88,6 +89,7 @@ export const DEMO_SOURCES: KnowledgeSource[] = [
   },
   {
     id: "src-soc2-policy",
+    collectionId: "col-sec",
     title: "SOC2 Type II & Data Residency Compliance Playbook.docx",
     fileType: "docx",
     status: "indexed",
@@ -119,6 +121,7 @@ export const DEMO_SOURCES: KnowledgeSource[] = [
   },
   {
     id: "src-pricing-matrix",
+    collectionId: "col-default",
     title: "2026 Consulting Rate Card & Delivery SLA Matrix.csv",
     fileType: "csv",
     status: "indexed",
@@ -144,6 +147,7 @@ export const DEMO_SOURCES: KnowledgeSource[] = [
   },
   {
     id: "src-crawl-fastapi",
+    collectionId: "col-arch",
     title: "docs.aiconsultant.internal/runbooks/pgvector-tuning",
     fileType: "url",
     status: "indexed",
@@ -170,6 +174,7 @@ export const DEMO_SOURCES: KnowledgeSource[] = [
   },
   {
     id: "src-client-runbook",
+    collectionId: "col-default",
     title: "FinServe Cloud Migration Discovery Notes.txt",
     fileType: "txt",
     status: "indexed",
@@ -195,6 +200,7 @@ export const DEMO_SOURCES: KnowledgeSource[] = [
   },
   {
     id: "src-diagram-vpc",
+    collectionId: "col-arch",
     title: "Zero-Trust VPC Topology Diagram.png",
     fileType: "image",
     status: "processing",

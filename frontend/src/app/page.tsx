@@ -14,46 +14,25 @@ import {
 } from "recharts";
 import { ArrowRight, CheckCircle2, AlertTriangle, Activity } from "lucide-react";
 import { apiClient } from "@/lib/api";
-import { DEMO_RECENT_ACTIVITY, DEMO_TELEMETRY_SERIES } from "@/lib/mock-data";
-import { Badge, Button, ErrorBanner } from "@/components/ui";
+import { Badge, Button, EmptyState, ErrorBanner, Skeleton } from "@/components/ui";
 import { formatRelativeTime } from "@/lib/utils";
 
 export default function DashboardPage() {
-  const { data: healthResult } = useQuery({
-    queryKey: ["health-status"],
-    queryFn: () => apiClient.getHealth(),
+  const { data: summaryRes, isLoading } = useQuery({
+    queryKey: ["dashboard-summary"],
+    queryFn: () => apiClient.getDashboardSummary(),
   });
 
-  const { data: sourcesResult } = useQuery({
-    queryKey: ["dashboard-sources"],
-    queryFn: () => apiClient.getSources(),
-  });
-
-  const { data: emailsResult } = useQuery({
-    queryKey: ["dashboard-emails"],
-    queryFn: () => apiClient.getEmails(),
-  });
-
-  const { data: evalsResult } = useQuery({
-    queryKey: ["dashboard-evals"],
-    queryFn: () => apiClient.getEvaluations(),
-  });
-
-  const isDemo = healthResult?.isDemoFallback ?? true;
-  const sources = sourcesResult?.data ?? [];
-  const totalChunks = sources.reduce((sum, s) => sum + s.chunksCount, 0);
-  const pendingEmails =
-    emailsResult?.data.items.filter((e) => e.draftStatus === "AI-Generated Draft").length ?? 0;
-  const latestEval = evalsResult?.data[0];
-  const providers = healthResult?.data.providers ?? [];
+  const isOffline = summaryRes?.isOffline ?? false;
+  const summary = summaryRes?.data;
 
   return (
     <div className="mx-auto max-w-7xl space-y-5">
-      {isDemo && (
+      {isOffline && (
         <ErrorBanner
-          variant="info"
-          title="Sample preview mode — Phase 7 backend wiring pending"
-          description={`Displaying realistic enterprise telemetry until ${apiClient.baseUrl} is running with PostgreSQL + pgvector.`}
+          variant="warning"
+          title="Offline Preview Mode — Backend unreachable"
+          description={`Displaying sample telemetry until ${apiClient.baseUrl} is running with PostgreSQL + pgvector.`}
           action={
             <Link href="/knowledge">
               <Button variant="primary" size="xs">
@@ -69,55 +48,77 @@ export default function DashboardPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] p-4">
           <p className="text-xs font-medium text-[#64748B]">Indexed knowledge</p>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-semibold text-[#0F172A] tabular-nums">
-              {sources.length} sources
-            </span>
-            <span className="font-mono text-xs text-[#64748B] tabular-nums">
-              {totalChunks} chunks
-            </span>
-          </div>
+          {isLoading ? (
+            <Skeleton className="mt-2 h-7 w-28" />
+          ) : (
+            <div className="mt-2 flex items-baseline justify-between">
+              <span className="text-2xl font-semibold text-[#0F172A] tabular-nums">
+                {summary?.totalSources ?? 0} sources
+              </span>
+              <span className="font-mono text-xs text-[#64748B] tabular-nums">
+                {summary?.totalChunks ?? 0} chunks
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] p-4">
-          <p className="text-xs font-medium text-[#64748B]">Citation accuracy</p>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-semibold text-[#0F172A] tabular-nums">
-              {latestEval ? `${Math.round(latestEval.citationAccuracy * 100)}%` : "96%"}
-            </span>
-            <Badge variant="success">Verified RRF</Badge>
-          </div>
+          <p className="text-xs font-medium text-[#64748B]">Knowledge queries</p>
+          {isLoading ? (
+            <Skeleton className="mt-2 h-7 w-24" />
+          ) : (
+            <div className="mt-2 flex items-baseline justify-between">
+              <span className="text-2xl font-semibold text-[#0F172A] tabular-nums">
+                {summary?.knowledgeQueries ?? 0}
+              </span>
+              <Link
+                href="/knowledge"
+                className="text-xs font-medium text-[#2563EB] hover:text-[#1D4ED8]"
+              >
+                Ask Brain
+              </Link>
+            </div>
+          )}
         </div>
 
         <div className="rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] p-4">
           <p className="text-xs font-medium text-[#64748B]">Email review queue</p>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-semibold text-[#0F172A] tabular-nums">
-              {pendingEmails} pending
-            </span>
-            <Link
-              href="/emails"
-              className="text-xs font-medium text-[#2563EB] hover:text-[#1D4ED8]"
-            >
-              Review queue
-            </Link>
-          </div>
+          {isLoading ? (
+            <Skeleton className="mt-2 h-7 w-28" />
+          ) : (
+            <div className="mt-2 flex items-baseline justify-between">
+              <span className="text-2xl font-semibold text-[#0F172A] tabular-nums">
+                {summary?.pendingEmailReviews ?? 0} pending
+              </span>
+              <Link
+                href="/emails"
+                className="text-xs font-medium text-[#2563EB] hover:text-[#1D4ED8]"
+              >
+                {summary?.emailApprovals ?? 0} approved
+              </Link>
+            </div>
+          )}
         </div>
 
         <div className="rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] p-4">
-          <p className="text-xs font-medium text-[#64748B]">Median RAG latency</p>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-semibold text-[#0F172A] tabular-nums">
-              {latestEval ? `${latestEval.avgLatencyMs} ms` : "642 ms"}
-            </span>
-            <span className="font-mono text-xs text-[#64748B] tabular-nums">pgvector + RRF</span>
-          </div>
+          <p className="text-xs font-medium text-[#64748B]">Scope & meetings</p>
+          {isLoading ? (
+            <Skeleton className="mt-2 h-7 w-28" />
+          ) : (
+            <div className="mt-2 flex items-baseline justify-between">
+              <span className="text-2xl font-semibold text-[#0F172A] tabular-nums">
+                {summary?.projectsCount ?? 0} projects
+              </span>
+              <span className="font-mono text-xs text-[#64748B] tabular-nums">
+                {summary?.meetingsAnalyzed ?? 0} meetings
+              </span>
+            </div>
+          )}
         </div>
       </div>
 
       {/* Wide Telemetry Chart + Narrow Activity & Provider Status List */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Wide Chart (8 cols) */}
         <div className="lg:col-span-8 rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
@@ -140,58 +141,64 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <div className="h-72 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart
-                data={DEMO_TELEMETRY_SERIES}
-                margin={{ top: 8, right: 12, left: -16, bottom: 0 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                <XAxis
-                  dataKey="date"
-                  tick={{ fill: "#64748B", fontSize: 11 }}
-                  axisLine={{ stroke: "#E2E8F0" }}
-                  tickLine={false}
-                />
-                <YAxis
-                  tick={{ fill: "#64748B", fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <RechartsTooltip
-                  contentStyle={{
-                    backgroundColor: "#FFFFFF",
-                    borderColor: "#E2E8F0",
-                    borderRadius: "6px",
-                    fontSize: "12px",
-                  }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="ragQueries"
-                  name="RAG queries"
-                  stroke="#2563EB"
-                  strokeWidth={2}
-                  fill="#2563EB"
-                  fillOpacity={0.08}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="emailsDrafted"
-                  name="Email drafts"
-                  stroke="#16A34A"
-                  strokeWidth={2}
-                  fill="#16A34A"
-                  fillOpacity={0.08}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
+          {!summary || summary.telemetrySeries.length === 0 ? (
+            <EmptyState
+              title="No telemetry recorded yet"
+              description="Query the Knowledge Brain or analyze client emails to populate daily throughput metrics."
+            />
+          ) : (
+            <div className="h-72 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart
+                  data={summary.telemetrySeries}
+                  margin={{ top: 8, right: 12, left: -16, bottom: 0 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                  <XAxis
+                    dataKey="date"
+                    tick={{ fill: "#64748B", fontSize: 11 }}
+                    axisLine={{ stroke: "#E2E8F0" }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tick={{ fill: "#64748B", fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <RechartsTooltip
+                    contentStyle={{
+                      backgroundColor: "#FFFFFF",
+                      borderColor: "#E2E8F0",
+                      borderRadius: "6px",
+                      fontSize: "12px",
+                    }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="ragQueries"
+                    name="RAG queries"
+                    stroke="#2563EB"
+                    strokeWidth={2}
+                    fill="#2563EB"
+                    fillOpacity={0.08}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="emailsDrafted"
+                    name="Email drafts"
+                    stroke="#16A34A"
+                    strokeWidth={2}
+                    fill="#16A34A"
+                    fillOpacity={0.08}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </div>
 
-        {/* Narrow Activity & Provider Status List (4 cols) */}
+        {/* Narrow Activity & Provider Status List */}
         <div className="lg:col-span-4 flex flex-col gap-4">
-          {/* Provider Health Card */}
           <div className="rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] p-4">
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-sm font-semibold text-[#0F172A]">AI provider health</h2>
@@ -203,7 +210,7 @@ export default function DashboardPage() {
               </Link>
             </div>
             <div className="space-y-2.5">
-              {providers.map((p) => (
+              {(summary?.providers ?? []).map((p) => (
                 <div
                   key={p.provider}
                   className="flex items-center justify-between rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2"
@@ -222,42 +229,47 @@ export default function DashboardPage() {
                     </p>
                   </div>
                   <span className="font-mono text-[11px] text-[#64748B] tabular-nums">
-                    {p.latencyMs ? `${p.latencyMs} ms` : "—"}
+                    {p.latencyMs ? `${p.latencyMs} ms` : p.configured ? "Ready" : "No key"}
                   </span>
                 </div>
               ))}
             </div>
           </div>
 
-          {/* Recent Activity Feed */}
           <div className="flex-1 rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] p-4">
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-sm font-semibold text-[#0F172A]">Recent activity</h2>
               <Activity className="h-4 w-4 text-[#64748B]" strokeWidth={1.5} />
             </div>
-            <div className="divide-y divide-[#E2E8F0]">
-              {DEMO_RECENT_ACTIVITY.map((item) => (
-                <div key={item.id} className="py-2.5 first:pt-0 last:pb-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <Badge
-                      variant={
-                        item.status === "success"
-                          ? "success"
-                          : item.status === "warning"
-                            ? "warning"
-                            : "primary"
-                      }
-                    >
-                      {item.module}
-                    </Badge>
-                    <span className="font-mono text-[10px] text-[#64748B] tabular-nums">
-                      {formatRelativeTime(item.timestamp)}
-                    </span>
+            {!summary || summary.recentActivity.length === 0 ? (
+              <p className="text-xs text-[#64748B]">
+                No recent jobs, email drafts, or evaluation runs recorded yet.
+              </p>
+            ) : (
+              <div className="divide-y divide-[#E2E8F0]">
+                {summary.recentActivity.map((item) => (
+                  <div key={item.id} className="py-2.5 first:pt-0 last:pb-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <Badge
+                        variant={
+                          item.status === "success"
+                            ? "success"
+                            : item.status === "warning"
+                              ? "warning"
+                              : "primary"
+                        }
+                      >
+                        {item.module}
+                      </Badge>
+                      <span className="font-mono text-[10px] text-[#64748B] tabular-nums">
+                        {formatRelativeTime(item.timestamp)}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-xs text-[#0F172A] leading-relaxed">{item.summary}</p>
                   </div>
-                  <p className="mt-1.5 text-xs text-[#0F172A] leading-relaxed">{item.summary}</p>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>

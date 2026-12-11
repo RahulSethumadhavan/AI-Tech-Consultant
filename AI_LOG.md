@@ -10,7 +10,7 @@ This log captures key architectural decisions, model-routing choices, design con
 - **Scope:** Initial Phase 0 baseline documentation (`ARCHITECTURE.md`, `REQUIREMENTS.md`, `DESIGN.md`, `PROJECT_STATUS.md`, `ROADMAP.md`, `CHANGELOG.md`, `AI_LOG.md`).
 - **Decisions:**
   - **ADR-001:** Standardized on PostgreSQL 16 + `pgvector` `Vector(384)` HNSW + native `tsvector` GIN with Reciprocal Rank Fusion ($k=60$) as the single primary database (eliminating SQLite FTS5).
-  - **AI Routing & Local Embeddings:** Gemini (`gemini-2.5-flash`) primary for RAG, Vision OCR, and Scope workflows; Groq (`llama-3.3-70b-versatile`) primary for Email triage/drafting and explicit fallback for non-vision text tasks; local `sentence-transformers` (`BAAI/bge-small-en-v1.5`) for private 384-dim embeddings.
+  - **AI Routing & Local Embeddings:** Gemini (`gemini-3.5-flash`) primary for RAG, Vision OCR, and Scope workflows; Groq (`llama-3.3-70b-versatile`) primary for Email triage/drafting and explicit fallback for non-vision text tasks; local `sentence-transformers` (`BAAI/bge-small-en-v1.5`) for private 384-dim embeddings.
   - **Design System:** Unslop + Denser AI 3-panel specification (`#2563EB`, `#1D4ED8`, `#F8FAFC`, `#FFFFFF`, `#0F172A`, `#64748B`, `#E2E8F0`, `#16A34A`, `#D97706`, `#DC2626`, `#F1F5F9`, `#FEF08A`).
 
 ---

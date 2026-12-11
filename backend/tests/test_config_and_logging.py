@@ -11,7 +11,7 @@ def test_settings_match_env_example_defaults() -> None:
     cfg = Settings(_env_file=None)
     assert cfg.POSTGRES_USER == "consultant"
     assert cfg.POSTGRES_DB == "ai_tech_consultant"
-    assert cfg.GEMINI_MODEL == "gemini-2.5-flash"
+    assert cfg.GEMINI_MODEL == "gemini-3.5-flash"
     assert cfg.GROQ_MODEL == "llama-3.3-70b-versatile"
     assert cfg.EMBEDDING_MODEL == "BAAI/bge-small-en-v1.5"
     assert cfg.EMBEDDING_DIMENSION == 384

@@ -49,7 +49,7 @@ Key configuration variables (defined in [`.env.example`](.env.example) and loade
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `consultant` / `consultant_dev_pass` / `ai_tech_consultant` | PostgreSQL credentials |
 | `DATABASE_URL` | `postgresql+asyncpg://consultant:consultant_dev_pass@db:5432/ai_tech_consultant` | Async runtime SQLAlchemy DSN |
 | `DATABASE_SYNC_URL` | `postgresql+psycopg://consultant:consultant_dev_pass@db:5432/ai_tech_consultant` | Sync Alembic migration DSN |
-| `GEMINI_API_KEY` / `GEMINI_MODEL` | `""` / `gemini-2.5-flash` | Backend-only Gemini key & model |
+| `GEMINI_API_KEY` / `GEMINI_MODEL` | `""` / `gemini-3.5-flash` | Backend-only Gemini key & model |
 | `GROQ_API_KEY` / `GROQ_MODEL` | `""` / `llama-3.3-70b-versatile` | Backend-only Groq key & model |
 | `EMBEDDING_MODEL` / `EMBEDDING_DIMENSION` / `EMBEDDING_BATCH_SIZE` | `BAAI/bge-small-en-v1.5` / `384` / `32` | Local `sentence-transformers` config |
 | `JWT_SECRET` / `JWT_ALGORITHM` / `JWT_EXPIRE_MINUTES` | dev secret / `HS256` / `1440` | JWT Bearer authentication |

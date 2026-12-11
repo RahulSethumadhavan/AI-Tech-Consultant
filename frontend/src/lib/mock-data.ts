@@ -21,7 +21,7 @@ export const DEMO_HEALTH: HealthResponse = {
     {
       provider: "gemini",
       label: "Google Gemini",
-      model: "gemini-2.5-flash",
+      model: "gemini-3.5-flash",
       configured: true,
       healthy: true,
       latencyMs: 412,
@@ -77,7 +77,7 @@ export const DEMO_SOURCES: KnowledgeSource[] = [
         pageNumber: 3,
         heading: "3. Multi-Provider Routing Policy",
         content:
-          "Latency-sensitive email classification, urgency scoring, and first-pass client reply drafting route to Groq (llama-3.3-70b-versatile) with an average TTFT under 220ms. Complex grounded RAG synthesis, multimodal PDF diagram extraction, meeting transcript structuring, and scope estimation route to Gemini (gemini-2.5-flash). If Gemini experiences quota exhaustion or HTTP 5xx timeouts, the router executes bounded exponential backoff and falls back explicitly to Groq while logging fallback_used=true in ai_usage_logs.",
+          "Latency-sensitive email classification, urgency scoring, and first-pass client reply drafting route to Groq (llama-3.3-70b-versatile) with an average TTFT under 220ms. Complex grounded RAG synthesis, multimodal PDF diagram extraction, meeting transcript structuring, and scope estimation route to Gemini (gemini-3.5-flash). If Gemini experiences quota exhaustion or HTTP 5xx timeouts, the router executes bounded exponential backoff and falls back explicitly to Groq while logging fallback_used=true in ai_usage_logs.",
       },
       {
         pageNumber: 4,
@@ -237,7 +237,7 @@ export const DEMO_CHAT_THREADS: ChatThread[] = [
         id: "msg-2",
         role: "assistant",
         createdAt: "2026-12-11T09:04:14Z",
-        modelUsed: "gemini-2.5-flash",
+        modelUsed: "gemini-3.5-flash",
         content: `Our Knowledge Brain runs hybrid retrieval inside a single PostgreSQL 16 database using **pgvector** (HNSW cosine similarity) alongside native **tsvector GIN** full-text indexes [1].
 
 ### Retrieval & Grounding Pipeline
@@ -299,7 +299,7 @@ export const DEMO_CHAT_THREADS: ChatThread[] = [
         id: "msg-4",
         role: "assistant",
         createdAt: "2026-12-10T16:39:05Z",
-        modelUsed: "gemini-2.5-flash",
+        modelUsed: "gemini-3.5-flash",
         content: `Every AI-generated email draft carries an **AI-Generated Draft** badge until reviewed by a consultant [1]. Autonomous eligibility unlocks only after **5 consecutive human approvals** without edits in that category, while elevated-risk or critical threads always mandate human sign-off [1].
 
 For commercial estimates, the standard **Principal AI Architect** billing rate is **$225/hr** [2].`,

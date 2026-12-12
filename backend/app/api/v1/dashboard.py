@@ -1,5 +1,6 @@
 """Dashboard telemetry and PostgreSQL aggregation router."""
 
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -9,10 +10,11 @@ from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.security import get_optional_user
-from app.models.conversation import Message
+from app.core.security import get_current_organization, get_optional_user
+from app.models.conversation import Conversation, Message
 from app.models.email import EmailApproval, EmailDraft, EmailRecord
 from app.models.knowledge import DocumentChunk, IngestionJob, Source
+from app.models.organization import Organization
 from app.models.scope import Meeting, Project, ScopeChange
 from app.models.telemetry import AIUsageLog, EvaluationRun
 from app.models.user import User
@@ -91,16 +93,20 @@ def _map_activity_status(raw_status: str) -> str:
     return "info"
 
 
-async def _build_telemetry_series(db: AsyncSession) -> list[TelemetrySeriesPoint]:
+async def _build_telemetry_series(
+    db: AsyncSession, *, organization_id: uuid.UUID
+) -> list[TelemetrySeriesPoint]:
     rag_res = await db.execute(
         select(func.date(Message.created_at), func.count(Message.id))
-        .where(Message.role == "user")
+        .join(Conversation, Message.conversation_id == Conversation.id)
+        .where(Message.role == "user", Conversation.organization_id == organization_id)
         .group_by(func.date(Message.created_at))
     )
     email_res = await db.execute(
-        select(func.date(EmailDraft.created_at), func.count(EmailDraft.id)).group_by(
-            func.date(EmailDraft.created_at)
-        )
+        select(func.date(EmailDraft.created_at), func.count(EmailDraft.id))
+        .join(EmailRecord, EmailDraft.email_id == EmailRecord.id)
+        .where(EmailRecord.organization_id == organization_id)
+        .group_by(func.date(EmailDraft.created_at))
     )
     latency_res = await db.execute(
         select(func.date(AIUsageLog.created_at), func.avg(AIUsageLog.latency_ms)).group_by(
@@ -141,11 +147,19 @@ async def _build_telemetry_series(db: AsyncSession) -> list[TelemetrySeriesPoint
     return [TelemetrySeriesPoint(**by_day[day]) for day in sorted_days]
 
 
-async def _fetch_recent_activity(db: AsyncSession, limit: int = 10) -> list[RecentActivityEntry]:
+async def _fetch_recent_activity(
+    db: AsyncSession, *, organization_id: uuid.UUID, limit: int = 10
+) -> list[RecentActivityEntry]:
     entries: list[tuple[datetime, RecentActivityEntry]] = []
 
     jobs = (
-        await db.execute(select(IngestionJob).order_by(IngestionJob.created_at.desc()).limit(5))
+        await db.execute(
+            select(IngestionJob)
+            .join(Source, IngestionJob.source_id == Source.id)
+            .where(Source.organization_id == organization_id)
+            .order_by(IngestionJob.created_at.desc())
+            .limit(5)
+        )
     ).scalars().all()
     for job in jobs:
         ts = job.created_at or datetime.now(timezone.utc)
@@ -163,7 +177,12 @@ async def _fetch_recent_activity(db: AsyncSession, limit: int = 10) -> list[Rece
         )
 
     emails = (
-        await db.execute(select(EmailRecord).order_by(EmailRecord.created_at.desc()).limit(5))
+        await db.execute(
+            select(EmailRecord)
+            .where(EmailRecord.organization_id == organization_id)
+            .order_by(EmailRecord.created_at.desc())
+            .limit(5)
+        )
     ).scalars().all()
     for email in emails:
         ts = email.created_at or datetime.now(timezone.utc)
@@ -181,7 +200,13 @@ async def _fetch_recent_activity(db: AsyncSession, limit: int = 10) -> list[Rece
         )
 
     meetings = (
-        await db.execute(select(Meeting).order_by(Meeting.created_at.desc()).limit(5))
+        await db.execute(
+            select(Meeting)
+            .join(Project, Meeting.project_id == Project.id)
+            .where(Project.organization_id == organization_id)
+            .order_by(Meeting.created_at.desc())
+            .limit(5)
+        )
     ).scalars().all()
     for meeting in meetings:
         ts = meeting.created_at or datetime.now(timezone.utc)
@@ -259,54 +284,96 @@ async def _build_provider_health(db: AsyncSession) -> dict[str, Any]:
 async def get_dashboard_summary(
     db: AsyncSession = Depends(get_db),
     _user: Optional[User] = Depends(get_optional_user),
+    current_org: Organization = Depends(get_current_organization),
 ) -> DashboardSummaryResponse:
     """Return real PostgreSQL aggregate metrics across Knowledge, Email, Scope, and Evals."""
-    total_sources = await _scalar_int(db, select(func.count(Source.id)))
-    total_chunks = await _scalar_int(db, select(func.count(DocumentChunk.id)))
-    ingestion_jobs = await _scalar_int(db, select(func.count(IngestionJob.id)))
+    org_id = current_org.id
+    total_sources = await _scalar_int(
+        db, select(func.count(Source.id)).where(Source.organization_id == org_id)
+    )
+    total_chunks = await _scalar_int(
+        db,
+        select(func.count(DocumentChunk.id))
+        .join(Source, DocumentChunk.source_id == Source.id)
+        .where(Source.organization_id == org_id),
+    )
+    ingestion_jobs = await _scalar_int(
+        db,
+        select(func.count(IngestionJob.id))
+        .join(Source, IngestionJob.source_id == Source.id)
+        .where(Source.organization_id == org_id),
+    )
     successful_ingestions = await _scalar_int(
         db,
-        select(func.count(IngestionJob.id)).where(
-            IngestionJob.status.in_(["completed", "succeeded", "success"])
+        select(func.count(IngestionJob.id))
+        .join(Source, IngestionJob.source_id == Source.id)
+        .where(
+            Source.organization_id == org_id,
+            IngestionJob.status.in_(["completed", "succeeded", "success"]),
         ),
     )
     failed_ingestions = await _scalar_int(
         db,
-        select(func.count(IngestionJob.id)).where(
-            IngestionJob.status.in_(["failed", "error"])
+        select(func.count(IngestionJob.id))
+        .join(Source, IngestionJob.source_id == Source.id)
+        .where(
+            Source.organization_id == org_id,
+            IngestionJob.status.in_(["failed", "error"]),
         ),
     )
     knowledge_queries = await _scalar_int(
         db,
-        select(func.count(Message.id)).where(Message.role == "user"),
+        select(func.count(Message.id))
+        .join(Conversation, Message.conversation_id == Conversation.id)
+        .where(Message.role == "user", Conversation.organization_id == org_id),
     )
-    email_drafts = await _scalar_int(db, select(func.count(EmailDraft.id)))
+    email_drafts = await _scalar_int(
+        db,
+        select(func.count(EmailDraft.id))
+        .join(EmailRecord, EmailDraft.email_id == EmailRecord.id)
+        .where(EmailRecord.organization_id == org_id),
+    )
     email_approvals = await _scalar_int(
         db,
-        select(func.count(EmailApproval.id)).where(EmailApproval.decision == "approved"),
+        select(func.count(EmailApproval.id))
+        .join(EmailRecord, EmailApproval.email_id == EmailRecord.id)
+        .where(EmailRecord.organization_id == org_id, EmailApproval.decision == "approved"),
     )
     pending_email_reviews = await _scalar_int(
         db,
-        select(func.count(EmailDraft.id)).where(
+        select(func.count(EmailDraft.id))
+        .join(EmailRecord, EmailDraft.email_id == EmailRecord.id)
+        .where(
+            EmailRecord.organization_id == org_id,
             EmailDraft.draft_status.in_(
                 ["ai_generated", "AI-Generated Draft", "pending_review", "pending", "edited"]
-            )
+            ),
         ),
     )
     meetings_analyzed = await _scalar_int(
         db,
-        select(func.count(Meeting.id)).where(
+        select(func.count(Meeting.id))
+        .join(Project, Meeting.project_id == Project.id)
+        .where(
+            Project.organization_id == org_id,
             or_(
                 Meeting.status.in_(["analyzed", "completed", "processed"]),
                 Meeting.summary.is_not(None),
-            )
+            ),
         ),
     )
-    projects_count = await _scalar_int(db, select(func.count(Project.id)))
-    scope_changes = await _scalar_int(db, select(func.count(ScopeChange.id)))
+    projects_count = await _scalar_int(
+        db, select(func.count(Project.id)).where(Project.organization_id == org_id)
+    )
+    scope_changes = await _scalar_int(
+        db,
+        select(func.count(ScopeChange.id))
+        .join(Project, ScopeChange.project_id == Project.id)
+        .where(Project.organization_id == org_id),
+    )
 
-    telemetry_series = await _build_telemetry_series(db)
-    recent_activity = await _fetch_recent_activity(db)
+    telemetry_series = await _build_telemetry_series(db, organization_id=org_id)
+    recent_activity = await _fetch_recent_activity(db, organization_id=org_id)
     provider_health = await _build_provider_health(db)
 
     return DashboardSummaryResponse(

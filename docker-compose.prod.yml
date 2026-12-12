@@ -1,0 +1,110 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: atc-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-consultant}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-ai_tech_consultant}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-consultant} -d ${POSTGRES_DB:-ai_tech_consultant}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: atc-backend
+    restart: unless-stopped
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2"
+    environment:
+      ENVIRONMENT: production
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      ENABLE_DEV_LOGIN: "false"
+      POSTGRES_USER: ${POSTGRES_USER:-consultant}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-ai_tech_consultant}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-consultant}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-ai_tech_consultant}
+      DATABASE_SYNC_URL: postgresql+psycopg://${POSTGRES_USER:-consultant}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-ai_tech_consultant}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-llama-3.3-70b-versatile}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}
+      EMBEDDING_DIMENSION: ${EMBEDDING_DIMENSION:-384}
+      EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-32}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-1440}
+      CRAWL_API_TOKEN: ${CRAWL_API_TOKEN:?Set CRAWL_API_TOKEN in .env}
+      INBOUND_EMAIL_WEBHOOK_SECRET: ${INBOUND_EMAIL_WEBHOOK_SECRET:?Set INBOUND_EMAIL_WEBHOOK_SECRET in .env}
+      CORS_ORIGINS: https://${APP_DOMAIN:-localhost}
+      MAX_UPLOAD_SIZE_MB: ${MAX_UPLOAD_SIZE_MB:-25}
+      EMAIL_CONSECUTIVE_APPROVAL_THRESHOLD: ${EMAIL_CONSECUTIVE_APPROVAL_THRESHOLD:-5}
+      DEFAULT_CONSULTANT_EMAIL: ${DEFAULT_CONSULTANT_EMAIL:-admin@yourdomain.com}
+      DEFAULT_CONSULTANT_PASSWORD: ${DEFAULT_CONSULTANT_PASSWORD:?Set DEFAULT_CONSULTANT_PASSWORD in .env}
+      HF_HOME: /root/.cache/huggingface
+      SENTENCE_TRANSFORMERS_HOME: /root/.cache/huggingface
+    volumes:
+      - backend_storage:/app/storage
+      - hf_cache:/root/.cache/huggingface
+      - ./evals:/app/evals:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: https://${APP_DOMAIN:-localhost}/api/v1
+    container_name: atc-frontend
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: https://${APP_DOMAIN:-localhost}/api/v1
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: atc-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+      - backend
+
+volumes:
+  pgdata:
+  hf_cache:
+  backend_storage:
+  caddy_data:
+  caddy_config:

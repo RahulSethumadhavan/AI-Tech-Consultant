@@ -53,6 +53,28 @@ class CollectionRead(ORMBaseSchema):
     name: str
     description: Optional[str] = None
     owner_id: Optional[uuid.UUID] = None
+    organization_id: Optional[uuid.UUID] = None
+    is_default: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class OrganizationCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    slug: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    inbound_email_address: Optional[EmailStr] = None
+
+
+class OrganizationUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=255)
+    inbound_email_address: Optional[EmailStr] = None
+
+
+class OrganizationRead(ORMBaseSchema):
+    id: uuid.UUID
+    name: str
+    slug: str
+    inbound_email_address: Optional[str] = None
     is_default: bool
     created_at: datetime
     updated_at: datetime

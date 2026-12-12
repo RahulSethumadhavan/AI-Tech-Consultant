@@ -28,21 +28,32 @@ KNOWLEDGE_UPLOAD_EXTENSIONS: frozenset[str] = ALLOWED_UPLOAD_EXTENSIONS | {".htm
 async def resolve_collection_id(
     db: AsyncSession,
     collection_id: Optional[uuid.UUID],
+    *,
+    organization_id: Optional[uuid.UUID] = None,
 ) -> uuid.UUID:
     """Validate collection_id or fall back to the default collection (creating one if absent)."""
     if collection_id is not None:
-        res = await db.execute(select(Collection).where(Collection.id == collection_id))
+        stmt = select(Collection).where(Collection.id == collection_id)
+        if organization_id is not None:
+            stmt = stmt.where(Collection.organization_id == organization_id)
+        res = await db.execute(stmt)
         coll = res.scalar_one_or_none()
         if coll is None:
             raise NotFoundError(f"Collection '{collection_id}' not found")
         return coll.id
 
-    res = await db.execute(select(Collection).where(Collection.is_default.is_(True)))
+    default_stmt = select(Collection).where(Collection.is_default.is_(True))
+    if organization_id is not None:
+        default_stmt = default_stmt.where(Collection.organization_id == organization_id)
+    res = await db.execute(default_stmt)
     default_coll = res.scalar_one_or_none()
     if default_coll is not None:
         return default_coll.id
 
-    res_any = await db.execute(select(Collection).limit(1))
+    any_stmt = select(Collection).limit(1)
+    if organization_id is not None:
+        any_stmt = select(Collection).where(Collection.organization_id == organization_id).limit(1)
+    res_any = await db.execute(any_stmt)
     existing = res_any.scalar_one_or_none()
     if existing is not None:
         return existing.id
@@ -50,6 +61,7 @@ async def resolve_collection_id(
     created = Collection(
         name="Default Knowledge Base",
         description="Primary consulting knowledge repository",
+        organization_id=organization_id,
         is_default=True,
     )
     db.add(created)
@@ -148,6 +160,7 @@ class IngestionPipeline:
         filename: str,
         content_bytes: bytes,
         collection_id: Optional[uuid.UUID] = None,
+        organization_id: Optional[uuid.UUID] = None,
         title: Optional[str] = None,
         mime_type: Optional[str] = None,
     ) -> dict[str, Any]:
@@ -157,7 +170,9 @@ class IngestionPipeline:
             len(content_bytes),
             allowed_extensions=KNOWLEDGE_UPLOAD_EXTENSIONS,
         )
-        target_collection_id = await resolve_collection_id(db, collection_id)
+        target_collection_id = await resolve_collection_id(
+            db, collection_id, organization_id=organization_id
+        )
         checksum = hashlib.sha256(content_bytes).hexdigest()
         now = datetime.now(timezone.utc)
 
@@ -197,6 +212,7 @@ class IngestionPipeline:
         ext = Path(safe_name).suffix.lower().lstrip(".") or "text"
         source = Source(
             collection_id=target_collection_id,
+            organization_id=organization_id,
             title=(title or Path(safe_name).stem or safe_name).strip(),
             source_type=ext if ext in {"pdf", "docx", "csv", "txt", "md"} else "file",
             original_filename=safe_name,
@@ -271,6 +287,7 @@ class IngestionPipeline:
         now = datetime.now(timezone.utc)
         source = Source(
             collection_id=collection_id,
+            organization_id=None,
             title=title_override or doc.title or doc.final_url,
             source_type="web",
             source_url=doc.final_url,
@@ -332,6 +349,7 @@ class IngestionPipeline:
         *,
         source_url: str,
         collection_id: Optional[uuid.UUID] = None,
+        organization_id: Optional[uuid.UUID] = None,
         title: Optional[str] = None,
         max_depth: int = 1,
         max_pages: int = 15,
@@ -340,7 +358,9 @@ class IngestionPipeline:
     ) -> dict[str, Any]:
         """Crawl a URL or XML sitemap with SSRF guardrails and ingest all new pages."""
         validate_crawl_url(source_url, resolve_dns=resolve_dns)
-        target_collection_id = await resolve_collection_id(db, collection_id)
+        target_collection_id = await resolve_collection_id(
+            db, collection_id, organization_id=organization_id
+        )
 
         # Fetch known checksums and ETags for incremental skip
         existing_res = await db.execute(
@@ -435,7 +455,7 @@ class IngestionPipeline:
         resolve_dns: bool = True,
     ) -> dict[str, Any]:
         """Re-sync web/sitemap sources incrementally and track IngestionJob statuses."""
-        stmt = select(Source).where(Source.source_url.is_not(None))
+        stmt = select(Source).where(Source.source_url.is_not(None), Source.is_active.is_(True))
         if collection_id is not None:
             stmt = stmt.where(Source.collection_id == collection_id)
         if source_ids:
@@ -443,12 +463,16 @@ class IngestionPipeline:
         stmt = stmt.order_by(Source.created_at.asc())
 
         res = await db.execute(stmt)
-        target_sources = list(res.scalars().all())
+        target_sources = [
+            src for src in res.scalars().all()
+            if "sitemap_source_id" not in (src.metadata_json or {})
+        ]
 
         processed = 0
         skipped = 0
         failed = 0
         jobs: list[IngestionJob] = []
+        sitemap_runs: list[dict[str, Any]] = []
 
         for src in target_sources:
             if not src.source_url:
@@ -475,12 +499,48 @@ class IngestionPipeline:
                 logger.warning("Scheduled ingestion failed for source %s: %s", src.id, exc)
                 failed += 1
 
+        if not source_ids:
+            from app.models.knowledge import SitemapSource
+            from app.services.knowledge.sitemap_sync import SitemapSyncService
+
+            sm_stmt = select(SitemapSource).where(
+                SitemapSource.is_active.is_(True),
+                SitemapSource.status != "paused",
+            )
+            if collection_id is not None:
+                sm_stmt = sm_stmt.where(SitemapSource.collection_id == collection_id)
+            sm_res = await db.execute(sm_stmt.order_by(SitemapSource.created_at.asc()))
+            sitemaps = list(sm_res.scalars().all())
+            sync_svc = SitemapSyncService(embedder=self.embedder, ai_router=self.ai_router)
+            for sm in sitemaps:
+                try:
+                    sync_run = await sync_svc.run_sync(db, sm.id, mode="incremental")
+                    synced_count = sync_run.new_articles + sync_run.updated_articles
+                    sitemap_runs.append(
+                        {
+                            "sitemap_source_id": str(sm.id),
+                            "name": sm.name,
+                            "status": sync_run.status,
+                            "processed": synced_count,
+                            "unchanged": sync_run.unchanged_articles,
+                            "deactivated": sync_run.deactivated_articles,
+                            "failed": sync_run.failed_articles,
+                        }
+                    )
+                    processed += synced_count
+                    skipped += sync_run.unchanged_articles
+                    failed += sync_run.failed_articles
+                except Exception as exc:
+                    logger.warning("Scheduled sitemap sync failed for %s: %s", sm.id, exc)
+                    failed += 1
+
         return {
-            "targeted_sources": len(target_sources),
+            "targeted_sources": len(target_sources) + len(sitemap_runs),
             "processed_sources": processed,
             "skipped_sources": skipped,
             "failed_sources": failed,
             "jobs": jobs,
+            "sitemap_runs": sitemap_runs,
         }
 
 
@@ -490,6 +550,7 @@ async def ingest_uploaded_file(
     filename: str,
     content_bytes: bytes,
     collection_id: Optional[uuid.UUID] = None,
+    organization_id: Optional[uuid.UUID] = None,
     title: Optional[str] = None,
     mime_type: Optional[str] = None,
     embedder: Optional[LocalEmbedder] = None,
@@ -502,6 +563,7 @@ async def ingest_uploaded_file(
         filename=filename,
         content_bytes=content_bytes,
         collection_id=collection_id,
+        organization_id=organization_id,
         title=title,
         mime_type=mime_type,
     )
@@ -512,6 +574,7 @@ async def ingest_url(
     *,
     source_url: str,
     collection_id: Optional[uuid.UUID] = None,
+    organization_id: Optional[uuid.UUID] = None,
     title: Optional[str] = None,
     max_depth: int = 1,
     max_pages: int = 15,
@@ -527,6 +590,7 @@ async def ingest_url(
         db,
         source_url=source_url,
         collection_id=collection_id,
+        organization_id=organization_id,
         title=title,
         max_depth=max_depth,
         max_pages=max_pages,

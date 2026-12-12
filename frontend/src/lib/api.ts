@@ -14,9 +14,12 @@ import type {
   HealthResponse,
   IngestionStatusSummary,
   KnowledgeSource,
+  OrganizationItem,
   ProviderStatus,
   ScopeProjectSummary,
+  ScopeShareLinkItem,
   ScopeWorkspaceData,
+  SharedProposalData,
   SourceFileType,
   SourceIndexStatus,
   WorkspaceSettings,
@@ -38,6 +41,7 @@ export const API_BASE_URL =
 
 const TOKEN_STORAGE_KEY = "atc_jwt_token";
 const USER_STORAGE_KEY = "atc_auth_user";
+const ORG_STORAGE_KEY = "atc_organization_id";
 
 export class ApiError extends Error {
   status: number;
@@ -84,14 +88,32 @@ export function clearAuthSession(): void {
   window.localStorage.removeItem(USER_STORAGE_KEY);
 }
 
+export function getStoredOrganizationId(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.localStorage.getItem(ORG_STORAGE_KEY);
+}
+
+export function setStoredOrganizationId(orgId: string | null): void {
+  if (typeof window === "undefined") return;
+  if (orgId) {
+    window.localStorage.setItem(ORG_STORAGE_KEY, orgId);
+  } else {
+    window.localStorage.removeItem(ORG_STORAGE_KEY);
+  }
+}
+
 async function rawFetch(path: string, init?: RequestInit, timeoutMs = 12000): Promise<Response> {
   const token = getStoredToken();
+  const orgId = getStoredOrganizationId();
   const headers = new Headers(init?.headers);
   if (!headers.has("Content-Type") && !(init?.body instanceof FormData)) {
     headers.set("Content-Type", "application/json");
   }
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
+  }
+  if (orgId && !headers.has("X-Organization-Id")) {
+    headers.set("X-Organization-Id", orgId);
   }
 
   const controller = new AbortController();
@@ -179,6 +201,7 @@ function mapFileType(sourceType: string): SourceFileType {
   if (low === "pdf" || low === "docx" || low === "url" || low === "csv" || low === "txt") {
     return low;
   }
+  if (low === "sitemap" || low === "sitemap_article") return "url";
   if (low === "image" || low === "png" || low === "jpg" || low === "jpeg") return "image";
   return "txt";
 }
@@ -254,6 +277,7 @@ function mapDraftStatus(draftStatus?: string, emailStatus?: string): EmailRecord
 interface BackendEmailBundle {
   email: {
     id: string;
+    intake_source?: string;
     sender_name?: string | null;
     sender_email: string;
     subject: string;
@@ -280,6 +304,7 @@ interface BackendEmailBundle {
       citation_number?: number;
       source_id?: string;
       source_title?: string;
+      source_url?: string | null;
       page_number?: number;
       chunk_id?: string;
       score?: number;
@@ -301,6 +326,7 @@ function mapEmailBundle(bundle: BackendEmailBundle): EmailRecordItem {
     index: c.citation_number ?? idx + 1,
     sourceId: String(c.source_id ?? ""),
     sourceTitle: c.source_title || "Knowledge Source",
+    sourceUrl: c.source_url ?? undefined,
     pageNumber: c.page_number ?? 1,
     chunkId: String(c.chunk_id ?? `cit-${idx}`),
     score: Number(c.score ?? 0.85),
@@ -309,6 +335,7 @@ function mapEmailBundle(bundle: BackendEmailBundle): EmailRecordItem {
 
   return {
     id: bundle.email.id,
+    intakeSource: bundle.email.intake_source || "manual",
     senderName: bundle.email.sender_name || bundle.email.sender_email.split("@")[0],
     senderEmail: bundle.email.sender_email,
     subject: bundle.email.subject,
@@ -648,7 +675,7 @@ export const apiClient = {
   async getSources(): Promise<ApiResult<KnowledgeSource[]>> {
     return withOfflineFallback(async () => {
       const [sourcesRaw, collectionsRaw] = await Promise.all([
-        requestJson<BackendSourceRead[]>("/knowledge/sources"),
+        requestJson<BackendSourceRead[]>("/knowledge/sources?limit=500"),
         requestJson<Array<{ id: string; name: string }>>("/knowledge/collections").catch(() => []),
       ]);
       const colMap = new Map<string, string>(collectionsRaw.map((c) => [c.id, c.name]));
@@ -709,6 +736,21 @@ export const apiClient = {
     await requestJson(`/knowledge/sources/${sourceId}`, { method: "DELETE" });
   },
 
+  async bulkDeleteSources(sourceIds: string[]): Promise<{ deletedCount: number; deletedIds: string[] }> {
+    const res = await requestJson<{ deleted_count: number; deleted_ids: string[] }>(
+      "/knowledge/sources/bulk-delete",
+      {
+        method: "POST",
+        body: JSON.stringify({ source_ids: sourceIds }),
+      },
+      30000
+    );
+    return {
+      deletedCount: res.deleted_count ?? 0,
+      deletedIds: res.deleted_ids ?? [],
+    };
+  },
+
   async getDocumentPages(documentId: string): Promise<ApiResult<DocumentPageData[]>> {
     return withOfflineFallback(async () => {
       const pages = await requestJson<
@@ -755,6 +797,27 @@ export const apiClient = {
     }, []);
   },
 
+  async deleteConversation(conversationId: string): Promise<void> {
+    await requestJson(`/knowledge/conversations/${conversationId}`, { method: "DELETE" });
+  },
+
+  async bulkDeleteConversations(
+    conversationIds: string[]
+  ): Promise<{ deletedCount: number; deletedIds: string[] }> {
+    const res = await requestJson<{ deleted_count: number; deleted_ids: string[] }>(
+      "/knowledge/conversations/bulk-delete",
+      {
+        method: "POST",
+        body: JSON.stringify({ conversation_ids: conversationIds }),
+      },
+      30000
+    );
+    return {
+      deletedCount: res.deleted_count ?? 0,
+      deletedIds: res.deleted_ids ?? [],
+    };
+  },
+
   async getConversationMessages(conversationId: string): Promise<ChatMessage[]> {
     const rows = await requestJson<
       Array<{
@@ -769,6 +832,8 @@ export const apiClient = {
         citations?: Array<{
           citation_number: number;
           source_id: string;
+          source_title?: string | null;
+          source_url?: string | null;
           page_number?: number | null;
           chunk_id?: string | null;
           quoted_text: string;
@@ -789,7 +854,8 @@ export const apiClient = {
       citations: (m.citations || []).map((c) => ({
         index: c.citation_number,
         sourceId: c.source_id,
-        sourceTitle: `Source ${c.source_id.slice(0, 8)}`,
+        sourceTitle: c.source_title || `Source ${c.source_id.slice(0, 8)}`,
+        sourceUrl: c.source_url ?? undefined,
         pageNumber: c.page_number ?? 1,
         chunkId: c.chunk_id || "",
         score: Number(c.score ?? 0.8),
@@ -832,6 +898,7 @@ export const apiClient = {
             citation_number: number;
             source_id: string;
             source_title: string;
+            source_url?: string | null;
             page_number?: number | null;
             chunk_id: string;
             quoted_text: string;
@@ -868,6 +935,7 @@ export const apiClient = {
             index: c.citation_number,
             sourceId: c.source_id,
             sourceTitle: c.source_title,
+            sourceUrl: c.source_url ?? undefined,
             pageNumber: c.page_number ?? 1,
             chunkId: c.chunk_id,
             score: Number(c.score ?? 0.8),
@@ -1330,7 +1398,12 @@ export const apiClient = {
 
   async runEvaluation(payload: {
     name?: string;
-    dataset_name: "all" | "knowledge_qa" | "email_classification" | "meeting_scope";
+    dataset_name:
+      | "all"
+      | "knowledge_qa"
+      | "brilliant_directories_qa"
+      | "email_classification"
+      | "meeting_scope";
     mode: "offline" | "live";
   }): Promise<EvaluationRunItem> {
     const r = await requestJson<{
@@ -1370,5 +1443,355 @@ export const apiClient = {
       status: r.status.toLowerCase() === "completed" ? "Completed" : "Failed",
       notes: `${r.passed_cases}/${r.total_cases} cases passed on ${r.dataset_name}`,
     };
+  },
+
+  // --- Sitemap Sources (Brilliant Directories Integration) ---
+  async getSitemaps(): Promise<ApiResult<import("./types").SitemapSourceItem[]>> {
+    return withOfflineFallback(async () => {
+      const rows = await requestJson<Array<{
+        id: string;
+        collection_id: string;
+        name: string;
+        sitemap_url: string;
+        source_type: string;
+        status: string;
+        is_paused: boolean;
+        connection_status: string;
+        last_sync_status: string;
+        total_urls_discovered: number;
+        ingested_count: number;
+        failed_count: number;
+        inactive_count: number;
+        total_chunks: number;
+        last_synced_at?: string | null;
+        last_error?: string | null;
+        config_json: Record<string, unknown>;
+        created_at: string;
+        updated_at: string;
+      }>>("/knowledge/sitemaps");
+
+      return rows.map((s) => ({
+        id: s.id,
+        collectionId: s.collection_id,
+        name: s.name,
+        sitemapUrl: s.sitemap_url,
+        sourceType: s.source_type,
+        status: s.status,
+        isPaused: Boolean(s.is_paused),
+        connectionStatus: s.connection_status,
+        lastSyncStatus: s.last_sync_status,
+        totalUrlsDiscovered: s.total_urls_discovered,
+        ingestedCount: s.ingested_count,
+        failedCount: s.failed_count,
+        inactiveCount: s.inactive_count,
+        totalChunks: s.total_chunks,
+        lastSyncedAt: s.last_synced_at ?? null,
+        lastError: s.last_error ?? null,
+        configJson: s.config_json ?? {},
+        createdAt: s.created_at,
+        updatedAt: s.updated_at,
+      }));
+    }, []);
+  },
+
+  async createSitemap(payload: {
+    name?: string;
+    sitemap_url?: string;
+    collection_id?: string;
+    articles_only?: boolean;
+    max_concurrency?: number;
+  }): Promise<import("./types").SitemapSourceItem> {
+    const s = await requestJson<{
+      id: string;
+      collection_id: string;
+      name: string;
+      sitemap_url: string;
+      source_type: string;
+      status: string;
+      is_paused: boolean;
+      connection_status: string;
+      last_sync_status: string;
+      total_urls_discovered: number;
+      ingested_count: number;
+      failed_count: number;
+      inactive_count: number;
+      total_chunks: number;
+      last_synced_at?: string | null;
+      last_error?: string | null;
+      config_json: Record<string, unknown>;
+      created_at: string;
+      updated_at: string;
+    }>("/knowledge/sitemaps", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+
+    return {
+      id: s.id,
+      collectionId: s.collection_id,
+      name: s.name,
+      sitemapUrl: s.sitemap_url,
+      sourceType: s.source_type,
+      status: s.status,
+      isPaused: Boolean(s.is_paused),
+      connectionStatus: s.connection_status,
+      lastSyncStatus: s.last_sync_status,
+      totalUrlsDiscovered: s.total_urls_discovered,
+      ingestedCount: s.ingested_count,
+      failedCount: s.failed_count,
+      inactiveCount: s.inactive_count,
+      totalChunks: s.total_chunks,
+      lastSyncedAt: s.last_synced_at ?? null,
+      lastError: s.last_error ?? null,
+      configJson: s.config_json ?? {},
+      createdAt: s.created_at,
+      updatedAt: s.updated_at,
+    };
+  },
+
+  async testSitemapConnection(
+    sitemapId: string
+  ): Promise<import("./types").SitemapConnectionTestResult> {
+    const res = await requestJson<{
+      sitemap_url: string;
+      reachable: boolean;
+      robots_allowed: boolean;
+      xml_valid: boolean;
+      total_urls_discovered: number;
+      article_urls_discovered: number;
+      nested_sitemaps_count: number;
+      latency_ms: number;
+      error?: string | null;
+    }>(`/knowledge/sitemaps/${sitemapId}/test`, { method: "POST" }, 30000);
+
+    return {
+      sitemapUrl: res.sitemap_url,
+      reachable: res.reachable,
+      robotsAllowed: res.robots_allowed,
+      xmlValid: res.xml_valid,
+      totalUrlsDiscovered: res.total_urls_discovered,
+      articleUrlsDiscovered: res.article_urls_discovered,
+      nestedSitemapsCount: res.nested_sitemaps_count,
+      latencyMs: res.latency_ms,
+      error: res.error ?? null,
+    };
+  },
+
+  async triggerSitemapSync(
+    sitemapId: string,
+    action: "ingest" | "sync" | "retry-failed",
+    options?: { max_articles?: number; run_in_background?: boolean }
+  ): Promise<import("./types").SitemapSyncActionResult> {
+    const res = await requestJson<{
+      sitemap_source_id: string;
+      mode: string;
+      queued: boolean;
+      status: string;
+      run?: {
+        id: string;
+        sitemap_source_id: string;
+        run_type: string;
+        status: string;
+        discovered_urls: number;
+        new_articles: number;
+        updated_articles: number;
+        unchanged_articles: number;
+        deactivated_articles: number;
+        failed_articles: number;
+        logs_json: Array<Record<string, unknown>>;
+        error_message?: string | null;
+        started_at: string;
+        finished_at?: string | null;
+      } | null;
+    }>(
+      `/knowledge/sitemaps/${sitemapId}/${action}`,
+      {
+        method: "POST",
+        body: JSON.stringify(options ?? { run_in_background: true }),
+      },
+      120000
+    );
+
+    return {
+      sitemapSourceId: res.sitemap_source_id,
+      mode: res.mode,
+      queued: res.queued,
+      status: res.status,
+      run: res.run
+        ? {
+            id: res.run.id,
+            sitemapSourceId: res.run.sitemap_source_id,
+            runType: res.run.run_type,
+            status: res.run.status,
+            discoveredUrls: res.run.discovered_urls,
+            newArticles: res.run.new_articles,
+            updatedArticles: res.run.updated_articles,
+            unchangedArticles: res.run.unchanged_articles,
+            deactivatedArticles: res.run.deactivated_articles,
+            failedArticles: res.run.failed_articles,
+            logsJson: res.run.logs_json ?? [],
+            errorMessage: res.run.error_message ?? null,
+            startedAt: res.run.started_at,
+            finishedAt: res.run.finished_at ?? null,
+          }
+        : null,
+    };
+  },
+
+  async pauseSitemap(sitemapId: string): Promise<void> {
+    await requestJson(`/knowledge/sitemaps/${sitemapId}/pause`, { method: "POST" });
+  },
+
+  async resumeSitemap(sitemapId: string): Promise<void> {
+    await requestJson(`/knowledge/sitemaps/${sitemapId}/resume`, { method: "POST" });
+  },
+
+  async getSitemapArticles(
+    sitemapId: string,
+    params?: { status?: string; search?: string; limit?: number; offset?: number }
+  ): Promise<import("./types").SitemapArticleItem[]> {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set("status", params.status);
+    if (params?.search) qs.set("search", params.search);
+    if (params?.limit) qs.set("limit", String(params.limit));
+    if (params?.offset) qs.set("offset", String(params.offset));
+    const queryStr = qs.toString() ? `?${qs.toString()}` : "";
+
+    const rows = await requestJson<Array<{
+      id: string;
+      sitemap_source_id: string;
+      source_id?: string | null;
+      article_url: string;
+      canonical_url?: string | null;
+      article_id?: string | null;
+      title: string;
+      lastmod?: string | null;
+      content_hash?: string | null;
+      status: string;
+      is_active: boolean;
+      chunk_count: number;
+      error_message?: string | null;
+      last_status_code?: number | null;
+      attempts: number;
+      last_crawled_at?: string | null;
+      updated_at: string;
+    }>>(`/knowledge/sitemaps/${sitemapId}/articles${queryStr}`);
+
+    return rows.map((a) => ({
+      id: a.id,
+      sitemapSourceId: a.sitemap_source_id,
+      sourceId: a.source_id ?? null,
+      articleUrl: a.article_url,
+      canonicalUrl: a.canonical_url ?? null,
+      articleId: a.article_id ?? null,
+      title: a.title,
+      lastmod: a.lastmod ?? null,
+      contentHash: a.content_hash ?? null,
+      status: a.status,
+      isActive: a.is_active,
+      chunkCount: a.chunk_count,
+      errorMessage: a.error_message ?? null,
+      lastStatusCode: a.last_status_code ?? null,
+      attempts: a.attempts,
+      lastCrawledAt: a.last_crawled_at ?? null,
+      updatedAt: a.updated_at,
+    }));
+  },
+
+  async getSitemapLogs(
+    sitemapId: string,
+    limit = 20
+  ): Promise<import("./types").SitemapSyncRunItem[]> {
+    const rows = await requestJson<Array<{
+      id: string;
+      sitemap_source_id: string;
+      run_type: string;
+      status: string;
+      discovered_urls: number;
+      new_articles: number;
+      updated_articles: number;
+      unchanged_articles: number;
+      deactivated_articles: number;
+      failed_articles: number;
+      logs_json: Array<Record<string, unknown>>;
+      error_message?: string | null;
+      started_at: string;
+      finished_at?: string | null;
+    }>>(`/knowledge/sitemaps/${sitemapId}/logs?limit=${limit}`);
+
+    return rows.map((r) => ({
+      id: r.id,
+      sitemapSourceId: r.sitemap_source_id,
+      runType: r.run_type,
+      status: r.status,
+      discoveredUrls: r.discovered_urls,
+      newArticles: r.new_articles,
+      updatedArticles: r.updated_articles,
+      unchangedArticles: r.unchanged_articles,
+      deactivatedArticles: r.deactivated_articles,
+      failedArticles: r.failed_articles,
+      logsJson: r.logs_json ?? [],
+      errorMessage: r.error_message ?? null,
+      startedAt: r.started_at,
+      finishedAt: r.finished_at ?? null,
+    }));
+  },
+
+  async getWorkspaces(): Promise<ApiResult<OrganizationItem[]>> {
+    return withOfflineFallback(async () => {
+      return await requestJson<OrganizationItem[]>("/workspaces");
+    }, [
+      {
+        id: "default-workspace",
+        name: "Default Workspace",
+        slug: "default",
+        is_default: true,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    ]);
+  },
+
+  async createWorkspace(payload: {
+    name: string;
+    slug?: string;
+    inbound_email_address?: string;
+  }): Promise<OrganizationItem> {
+    return await requestJson<OrganizationItem>("/workspaces", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async createScopeShareLink(
+    projectId: string,
+    versionId: string,
+    expiresInDays?: number | null
+  ): Promise<{ share: ScopeShareLinkItem; share_path: string; version_label: string }> {
+    return await requestJson<{
+      share: ScopeShareLinkItem;
+      share_path: string;
+      version_label: string;
+    }>(`/scope/projects/${projectId}/versions/${versionId}/share`, {
+      method: "POST",
+      body: JSON.stringify({ expires_in_days: expiresInDays ?? null }),
+    });
+  },
+
+  async getScopeShareLinks(projectId: string): Promise<ScopeShareLinkItem[]> {
+    const res = await requestJson<{ items: ScopeShareLinkItem[] }>(
+      `/scope/projects/${projectId}/shares`
+    );
+    return res.items || [];
+  },
+
+  async revokeScopeShareLink(projectId: string, shareId: string): Promise<void> {
+    await requestJson(`/scope/projects/${projectId}/shares/${shareId}`, {
+      method: "DELETE",
+    });
+  },
+
+  async getSharedProposal(token: string): Promise<SharedProposalData> {
+    return await requestJson<SharedProposalData>(`/scope/shared/${encodeURIComponent(token)}`);
   },
 };

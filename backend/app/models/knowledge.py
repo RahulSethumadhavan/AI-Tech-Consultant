@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, List, Optional
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -27,6 +27,12 @@ class Source(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=False,
         index=True,
     )
+    organization_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
     title: Mapped[str] = mapped_column(String(512), nullable=False)
     source_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     original_filename: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
@@ -36,6 +42,7 @@ class Source(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     file_size_bytes: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
     checksum: Mapped[Optional[str]] = mapped_column(String(128), nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending", index=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, index=True)
     page_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     chunk_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
@@ -151,3 +158,105 @@ class IngestionJob(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
     source: Mapped["Source"] = relationship(back_populates="ingestion_jobs")
+
+
+class SitemapSource(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Managed XML sitemap integration (e.g., Brilliant Directories Support)."""
+
+    __tablename__ = "sitemap_sources"
+
+    collection_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("collections.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    sitemap_url: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    source_type: Mapped[str] = mapped_column(String(32), nullable=False, default="sitemap")
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="active", index=True)
+    is_paused: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    connection_status: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
+    last_sync_status: Mapped[str] = mapped_column(String(32), nullable=False, default="idle")
+    total_urls_discovered: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    ingested_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    failed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    inactive_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_chunks: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_synced_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    config_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+
+    articles: Mapped[List["SitemapArticle"]] = relationship(
+        back_populates="sitemap_source",
+        cascade="all, delete-orphan",
+    )
+    sync_runs: Mapped[List["SitemapSyncRun"]] = relationship(
+        back_populates="sitemap_source",
+        cascade="all, delete-orphan",
+        order_by="SitemapSyncRun.started_at.desc()",
+    )
+
+
+class SitemapArticle(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Per-article tracking record linked to an indexed Knowledge Brain Source."""
+
+    __tablename__ = "sitemap_articles"
+    __table_args__ = (
+        Index("ix_sitemap_articles_sitemap_url", "sitemap_source_id", "article_url", unique=True),
+    )
+
+    sitemap_source_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sitemap_sources.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    source_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sources.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    article_url: Mapped[str] = mapped_column(Text, nullable=False)
+    canonical_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    article_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True, index=True)
+    title: Mapped[str] = mapped_column(String(512), nullable=False)
+    lastmod: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    content_hash: Mapped[Optional[str]] = mapped_column(String(128), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending", index=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, index=True)
+    chunk_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    last_status_code: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_crawled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    sitemap_source: Mapped["SitemapSource"] = relationship(back_populates="articles")
+
+
+class SitemapSyncRun(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
+    """Execution history and audit log for full/incremental/retry sitemap synchronizations."""
+
+    __tablename__ = "sitemap_sync_runs"
+
+    sitemap_source_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sitemap_sources.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    run_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="running", index=True)
+    discovered_urls: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    new_articles: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_articles: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    unchanged_articles: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    deactivated_articles: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    failed_articles: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    logs_json: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    sitemap_source: Mapped["SitemapSource"] = relationship(back_populates="sync_runs")

@@ -1,325 +1,289 @@
 {
   "mode": "offline",
-  "dataset_name": "all",
-  "executed_at": "2026-12-11T10:14:42.017602+00:00",
-  "total_cases": 32,
-  "passed_cases": 32,
+  "dataset_name": "brilliant_directories_qa",
+  "executed_at": "2026-12-12T06:51:57.008911+00:00",
+  "total_cases": 24,
+  "passed_cases": 24,
   "failed_cases": 0,
   "avg_faithfulness": 1.0,
-  "avg_relevancy": 0.9834,
-  "avg_latency_ms": 0.115,
-  "p95_latency_ms": 0.321,
+  "avg_relevancy": 0.97,
+  "avg_latency_ms": 0.503,
+  "p95_latency_ms": 0.714,
   "metrics": {
-    "retrieval_relevance": 0.985,
+    "retrieval_relevance": 0.97,
     "citation_accuracy": 1.0,
     "insufficient_evidence_abstention": 1.0,
-    "email_classification_accuracy": 1.0,
-    "requirement_extraction_completeness": 0.9653,
+    "email_classification_accuracy": 0.0,
+    "requirement_extraction_completeness": 0.0,
     "avg_faithfulness": 1.0,
-    "avg_relevancy": 0.9834,
-    "avg_latency_ms": 0.115,
-    "p95_latency_ms": 0.321
+    "avg_relevancy": 0.97,
+    "avg_latency_ms": 0.503,
+    "p95_latency_ms": 0.714
   },
   "results": [
     {
-      "suite": "knowledge_qa",
-      "case_id": "KQA-001",
+      "suite": "brilliant_directories_qa",
+      "case_id": "BD-001",
       "passed": true,
       "should_abstain": false,
       "abstained": false,
-      "top_score": 0.3721,
+      "top_score": 0.7506,
       "relevancy": 1.0,
       "citation_match": true,
-      "latency_ms": 0.432
+      "latency_ms": 0.794
     },
     {
-      "suite": "knowledge_qa",
-      "case_id": "KQA-002",
+      "suite": "brilliant_directories_qa",
+      "case_id": "BD-002",
       "passed": true,
       "should_abstain": false,
       "abstained": false,
-      "top_score": 0.3406,
-      "relevancy": 1.0,
-      "citation_match": true,
-      "latency_ms": 0.321
-    },
-    {
-      "suite": "knowledge_qa",
-      "case_id": "KQA-003",
-      "passed": true,
-      "should_abstain": false,
-      "abstained": false,
-      "top_score": 0.41,
-      "relevancy": 1.0,
-      "citation_match": true,
-      "latency_ms": 0.225
-    },
-    {
-      "suite": "knowledge_qa",
-      "case_id": "KQA-004",
-      "passed": true,
-      "should_abstain": false,
-      "abstained": false,
-      "top_score": 0.6525,
-      "relevancy": 1.0,
-      "citation_match": true,
-      "latency_ms": 0.209
-    },
-    {
-      "suite": "knowledge_qa",
-      "case_id": "KQA-005",
-      "passed": true,
-      "should_abstain": false,
-      "abstained": false,
-      "top_score": 0.1196,
-      "relevancy": 1.0,
-      "citation_match": true,
-      "latency_ms": 0.198
-    },
-    {
-      "suite": "knowledge_qa",
-      "case_id": "KQA-006",
-      "passed": true,
-      "should_abstain": false,
-      "abstained": false,
-      "top_score": 0.1366,
-      "relevancy": 1.0,
-      "citation_match": true,
-      "latency_ms": 0.207
-    },
-    {
-      "suite": "knowledge_qa",
-      "case_id": "KQA-007",
-      "passed": true,
-      "should_abstain": false,
-      "abstained": false,
-      "top_score": 0.1618,
-      "relevancy": 1.0,
-      "citation_match": true,
-      "latency_ms": 0.182
-    },
-    {
-      "suite": "knowledge_qa",
-      "case_id": "KQA-008",
-      "passed": true,
-      "should_abstain": false,
-      "abstained": false,
-      "top_score": 0.5109,
+      "top_score": 0.3807,
       "relevancy": 0.85,
       "citation_match": true,
-      "latency_ms": 0.206
+      "latency_ms": 0.612
     },
     {
-      "suite": "knowledge_qa",
-      "case_id": "KQA-009",
+      "suite": "brilliant_directories_qa",
+      "case_id": "BD-003",
       "passed": true,
       "should_abstain": false,
       "abstained": false,
-      "top_score": 0.2367,
+      "top_score": 0.3636,
       "relevancy": 1.0,
       "citation_match": true,
-      "latency_ms": 0.188
+      "latency_ms": 0.608
     },
     {
-      "suite": "knowledge_qa",
-      "case_id": "KQA-010",
+      "suite": "brilliant_directories_qa",
+      "case_id": "BD-004",
       "passed": true,
       "should_abstain": false,
       "abstained": false,
-      "top_score": 0.4953,
+      "top_score": 0.78,
       "relevancy": 1.0,
       "citation_match": true,
-      "latency_ms": 0.19
+      "latency_ms": 0.549
     },
     {
-      "suite": "knowledge_qa",
-      "case_id": "KQA-011",
+      "suite": "brilliant_directories_qa",
+      "case_id": "BD-005",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.5958,
+      "relevancy": 1.0,
+      "citation_match": true,
+      "latency_ms": 0.555
+    },
+    {
+      "suite": "brilliant_directories_qa",
+      "case_id": "BD-006",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.5647,
+      "relevancy": 0.85,
+      "citation_match": true,
+      "latency_ms": 0.714
+    },
+    {
+      "suite": "brilliant_directories_qa",
+      "case_id": "BD-007",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.6597,
+      "relevancy": 0.85,
+      "citation_match": true,
+      "latency_ms": 0.573
+    },
+    {
+      "suite": "brilliant_directories_qa",
+      "case_id": "BD-008",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.5187,
+      "relevancy": 1.0,
+      "citation_match": true,
+      "latency_ms": 0.554
+    },
+    {
+      "suite": "brilliant_directories_qa",
+      "case_id": "BD-009",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.3494,
+      "relevancy": 1.0,
+      "citation_match": true,
+      "latency_ms": 0.491
+    },
+    {
+      "suite": "brilliant_directories_qa",
+      "case_id": "BD-010",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.5882,
+      "relevancy": 1.0,
+      "citation_match": true,
+      "latency_ms": 0.591
+    },
+    {
+      "suite": "brilliant_directories_qa",
+      "case_id": "BD-011",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.5285,
+      "relevancy": 1.0,
+      "citation_match": true,
+      "latency_ms": 0.456
+    },
+    {
+      "suite": "brilliant_directories_qa",
+      "case_id": "BD-012",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.5381,
+      "relevancy": 1.0,
+      "citation_match": true,
+      "latency_ms": 0.368
+    },
+    {
+      "suite": "brilliant_directories_qa",
+      "case_id": "BD-013",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.4834,
+      "relevancy": 1.0,
+      "citation_match": true,
+      "latency_ms": 0.441
+    },
+    {
+      "suite": "brilliant_directories_qa",
+      "case_id": "BD-014",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.3607,
+      "relevancy": 1.0,
+      "citation_match": true,
+      "latency_ms": 0.51
+    },
+    {
+      "suite": "brilliant_directories_qa",
+      "case_id": "BD-015",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.3754,
+      "relevancy": 1.0,
+      "citation_match": true,
+      "latency_ms": 0.529
+    },
+    {
+      "suite": "brilliant_directories_qa",
+      "case_id": "BD-016",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.5442,
+      "relevancy": 1.0,
+      "citation_match": true,
+      "latency_ms": 0.408
+    },
+    {
+      "suite": "brilliant_directories_qa",
+      "case_id": "BD-017",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.5966,
+      "relevancy": 1.0,
+      "citation_match": true,
+      "latency_ms": 0.401
+    },
+    {
+      "suite": "brilliant_directories_qa",
+      "case_id": "BD-018",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.7842,
+      "relevancy": 1.0,
+      "citation_match": true,
+      "latency_ms": 0.504
+    },
+    {
+      "suite": "brilliant_directories_qa",
+      "case_id": "BD-019",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.6918,
+      "relevancy": 0.85,
+      "citation_match": true,
+      "latency_ms": 0.478
+    },
+    {
+      "suite": "brilliant_directories_qa",
+      "case_id": "BD-020",
+      "passed": true,
+      "should_abstain": false,
+      "abstained": false,
+      "top_score": 0.7451,
+      "relevancy": 1.0,
+      "citation_match": true,
+      "latency_ms": 0.373
+    },
+    {
+      "suite": "brilliant_directories_qa",
+      "case_id": "BD-021",
       "passed": true,
       "should_abstain": true,
       "abstained": true,
       "top_score": 0.0,
       "relevancy": 1.0,
       "citation_match": null,
-      "latency_ms": 0.234
+      "latency_ms": 0.391
     },
     {
-      "suite": "knowledge_qa",
-      "case_id": "KQA-012",
+      "suite": "brilliant_directories_qa",
+      "case_id": "BD-022",
       "passed": true,
       "should_abstain": true,
       "abstained": true,
-      "top_score": 0.1039,
+      "top_score": 0.0,
       "relevancy": 1.0,
       "citation_match": null,
-      "latency_ms": 0.216
+      "latency_ms": 0.386
     },
     {
-      "suite": "email_classification",
-      "case_id": "EMC-001",
+      "suite": "brilliant_directories_qa",
+      "case_id": "BD-023",
       "passed": true,
-      "expected_category": "How-to",
-      "predicted_category": "How-to",
-      "latency_ms": 0.023
+      "should_abstain": true,
+      "abstained": true,
+      "top_score": 0.0,
+      "relevancy": 1.0,
+      "citation_match": null,
+      "latency_ms": 0.382
     },
     {
-      "suite": "email_classification",
-      "case_id": "EMC-002",
+      "suite": "brilliant_directories_qa",
+      "case_id": "BD-024",
       "passed": true,
-      "expected_category": "Troubleshooting",
-      "predicted_category": "Troubleshooting",
-      "latency_ms": 0.016
-    },
-    {
-      "suite": "email_classification",
-      "case_id": "EMC-003",
-      "passed": true,
-      "expected_category": "Project requests",
-      "predicted_category": "Project requests",
-      "latency_ms": 0.013
-    },
-    {
-      "suite": "email_classification",
-      "case_id": "EMC-004",
-      "passed": true,
-      "expected_category": "Refunds and cancellations",
-      "predicted_category": "Refunds and cancellations",
-      "latency_ms": 0.013
-    },
-    {
-      "suite": "email_classification",
-      "case_id": "EMC-005",
-      "passed": true,
-      "expected_category": "Complaints",
-      "predicted_category": "Complaints",
-      "latency_ms": 0.013
-    },
-    {
-      "suite": "email_classification",
-      "case_id": "EMC-006",
-      "passed": true,
-      "expected_category": "Quote requests",
-      "predicted_category": "Quote requests",
-      "latency_ms": 0.012
-    },
-    {
-      "suite": "email_classification",
-      "case_id": "EMC-007",
-      "passed": true,
-      "expected_category": "Follow-ups",
-      "predicted_category": "Follow-ups",
-      "latency_ms": 0.013
-    },
-    {
-      "suite": "email_classification",
-      "case_id": "EMC-008",
-      "passed": true,
-      "expected_category": "Other",
-      "predicted_category": "Other",
-      "latency_ms": 0.013
-    },
-    {
-      "suite": "email_classification",
-      "case_id": "EMC-009",
-      "passed": true,
-      "expected_category": "How-to",
-      "predicted_category": "How-to",
-      "latency_ms": 0.012
-    },
-    {
-      "suite": "email_classification",
-      "case_id": "EMC-010",
-      "passed": true,
-      "expected_category": "Troubleshooting",
-      "predicted_category": "Troubleshooting",
-      "latency_ms": 0.013
-    },
-    {
-      "suite": "email_classification",
-      "case_id": "EMC-011",
-      "passed": true,
-      "expected_category": "Project requests",
-      "predicted_category": "Project requests",
-      "latency_ms": 0.012
-    },
-    {
-      "suite": "email_classification",
-      "case_id": "EMC-012",
-      "passed": true,
-      "expected_category": "Complaints",
-      "predicted_category": "Complaints",
-      "latency_ms": 0.013
-    },
-    {
-      "suite": "meeting_scope",
-      "case_id": "MSC-001",
-      "passed": true,
-      "completeness": 1.0,
-      "feasibility_match": true,
-      "predicted_feasibility": "existing_config",
-      "latency_ms": 0.237
-    },
-    {
-      "suite": "meeting_scope",
-      "case_id": "MSC-002",
-      "passed": true,
-      "completeness": 0.8333,
-      "feasibility_match": true,
-      "predicted_feasibility": "existing_config",
-      "latency_ms": 0.076
-    },
-    {
-      "suite": "meeting_scope",
-      "case_id": "MSC-003",
-      "passed": true,
-      "completeness": 1.0,
-      "feasibility_match": true,
-      "predicted_feasibility": "custom_development",
-      "latency_ms": 0.067
-    },
-    {
-      "suite": "meeting_scope",
-      "case_id": "MSC-004",
-      "passed": true,
-      "completeness": 0.8889,
-      "feasibility_match": true,
-      "predicted_feasibility": "existing_with_limitations",
-      "latency_ms": 0.062
-    },
-    {
-      "suite": "meeting_scope",
-      "case_id": "MSC-005",
-      "passed": true,
-      "completeness": 1.0,
-      "feasibility_match": true,
-      "predicted_feasibility": "existing_config",
-      "latency_ms": 0.079
-    },
-    {
-      "suite": "meeting_scope",
-      "case_id": "MSC-006",
-      "passed": true,
-      "completeness": 1.0,
-      "feasibility_match": true,
-      "predicted_feasibility": "existing_config",
-      "latency_ms": 0.062
-    },
-    {
-      "suite": "meeting_scope",
-      "case_id": "MSC-007",
-      "passed": true,
-      "completeness": 1.0,
-      "feasibility_match": true,
-      "predicted_feasibility": "requires_clarification",
-      "latency_ms": 0.058
-    },
-    {
-      "suite": "meeting_scope",
-      "case_id": "MSC-008",
-      "passed": true,
-      "completeness": 1.0,
-      "feasibility_match": true,
-      "predicted_feasibility": "existing_config",
-      "latency_ms": 0.058
+      "should_abstain": true,
+      "abstained": true,
+      "top_score": 0.098,
+      "relevancy": 1.0,
+      "citation_match": null,
+      "latency_ms": 0.407
     }
   ]
 }

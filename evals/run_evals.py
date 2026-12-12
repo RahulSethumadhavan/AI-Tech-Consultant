@@ -104,6 +104,7 @@ def load_datasets(
     base = datasets_dir or DEFAULT_DATASETS_DIR
     mapping = {
         "knowledge_qa": base / "knowledge_qa.csv",
+        "brilliant_directories_qa": base / "brilliant_directories_qa.csv",
         "email_classification": base / "email_classification.csv",
         "meeting_scope": base / "meeting_scope.csv",
     }
@@ -114,7 +115,8 @@ def load_datasets(
             )
         return {dataset_filter: load_csv_rows(mapping[dataset_filter])}
 
-    return {name: load_csv_rows(path) for name, path in mapping.items()}
+    core_keys = ("knowledge_qa", "email_classification", "meeting_scope")
+    return {name: load_csv_rows(mapping[name]) for name in core_keys}
 
 
 def _cosine_tfidf_score(
@@ -165,7 +167,11 @@ def _build_offline_corpus(rows: list[dict[str, str]]) -> tuple[list[dict[str, An
     return docs, idf
 
 
-def _evaluate_knowledge_offline(rows: list[dict[str, str]]) -> tuple[list[dict[str, Any]], dict[str, float]]:
+def _evaluate_knowledge_offline(
+    rows: list[dict[str, str]],
+    *,
+    suite_name: str = "knowledge_qa",
+) -> tuple[list[dict[str, Any]], dict[str, float]]:
     """Evaluate Knowledge Brain retrieval relevance, citation accuracy, and abstention offline."""
     corpus, idf = _build_offline_corpus(rows)
     abstention_threshold = 0.11
@@ -224,7 +230,7 @@ def _evaluate_knowledge_offline(rows: list[dict[str, str]]) -> tuple[list[dict[s
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
         results.append(
             {
-                "suite": "knowledge_qa",
+                "suite": suite_name,
                 "case_id": row["case_id"],
                 "passed": passed,
                 "should_abstain": should_abstain,
@@ -529,6 +535,14 @@ def run_offline_eval(
         all_results.extend(res)
         all_metrics.update(met)
 
+    if "brilliant_directories_qa" in datasets:
+        res, met = _evaluate_knowledge_offline(
+            datasets["brilliant_directories_qa"],
+            suite_name="brilliant_directories_qa",
+        )
+        all_results.extend(res)
+        all_metrics.update(met)
+
     if "email_classification" in datasets:
         res, met = _evaluate_email_offline(datasets["email_classification"])
         all_results.extend(res)
@@ -578,6 +592,17 @@ def run_live_eval(
             all_results.extend(k_results)
             all_metrics.update(k_metrics)
 
+        if "brilliant_directories_qa" in datasets:
+            bd_results, bd_metrics = _evaluate_knowledge_live(
+                client,
+                base,
+                headers,
+                datasets["brilliant_directories_qa"],
+                suite_name="brilliant_directories_qa",
+            )
+            all_results.extend(bd_results)
+            all_metrics.update(bd_metrics)
+
         if "email_classification" in datasets:
             e_results, e_metrics = _evaluate_email_live(
                 client, base, headers, datasets["email_classification"]
@@ -603,6 +628,8 @@ def _evaluate_knowledge_live(
     base_url: str,
     headers: dict[str, str],
     rows: list[dict[str, str]],
+    *,
+    suite_name: str = "knowledge_qa",
 ) -> tuple[list[dict[str, Any]], dict[str, float]]:
     results: list[dict[str, Any]] = []
     relevancy_scores: list[float] = []
@@ -620,13 +647,13 @@ def _evaluate_knowledge_live(
             resp = client.post(
                 f"{base_url}/knowledge/query",
                 headers=headers,
-                json={"question": row["question"], "source_ids": []},
+                json={"query": row["question"], "top_k": 6},
             )
             latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
             if resp.status_code >= 400:
                 results.append(
                     {
-                        "suite": "knowledge_qa",
+                        "suite": suite_name,
                         "case_id": row["case_id"],
                         "passed": False,
                         "error": f"HTTP {resp.status_code}",
@@ -651,7 +678,7 @@ def _evaluate_knowledge_live(
                 abstention_hits.append(1.0 if ok else 0.0)
                 results.append(
                     {
-                        "suite": "knowledge_qa",
+                        "suite": suite_name,
                         "case_id": row["case_id"],
                         "passed": ok,
                         "should_abstain": True,
@@ -676,7 +703,7 @@ def _evaluate_knowledge_live(
                 citation_hits.append(1.0 if cit_ok else 0.0)
                 results.append(
                     {
-                        "suite": "knowledge_qa",
+                        "suite": suite_name,
                         "case_id": row["case_id"],
                         "passed": (not abstained) and rel >= 0.5 and cit_ok,
                         "relevancy": rel,
@@ -688,7 +715,7 @@ def _evaluate_knowledge_live(
             latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
             results.append(
                 {
-                    "suite": "knowledge_qa",
+                    "suite": suite_name,
                     "case_id": row["case_id"],
                     "passed": False,
                     "error": str(exc),
@@ -910,7 +937,13 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--dataset",
-        choices=["all", "knowledge_qa", "email_classification", "meeting_scope"],
+        choices=[
+            "all",
+            "knowledge_qa",
+            "brilliant_directories_qa",
+            "email_classification",
+            "meeting_scope",
+        ],
         default="all",
         help="Which CSV dataset suite to evaluate.",
     )

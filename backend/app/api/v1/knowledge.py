@@ -5,11 +5,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Body, Depends, Query, Request, Response, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, Query, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -17,12 +17,21 @@ from app.core.database import get_db
 from app.core.errors import AuthenticationError, NotFoundError, ValidationError
 from app.core.security import (
     bearer_scheme,
+    get_current_organization,
     get_current_user,
     verify_crawl_token,
 )
 from app.models.collection import Collection
 from app.models.conversation import Conversation, Escalation, Message
-from app.models.knowledge import DocumentPage, IngestionJob, Source
+from app.models.knowledge import (
+    DocumentPage,
+    IngestionJob,
+    SitemapArticle,
+    SitemapSource,
+    SitemapSyncRun,
+    Source,
+)
+from app.models.organization import Organization
 from app.models.user import User
 from app.schemas.common import CollectionCreate, CollectionRead
 from app.schemas.knowledge import (
@@ -31,6 +40,13 @@ from app.schemas.knowledge import (
     EscalationRead,
     IngestionJobRead,
     MessageRead,
+    SitemapArticleRead,
+    SitemapConnectionTestResult,
+    SitemapSourceCreate,
+    SitemapSourceRead,
+    SitemapSyncActionOut,
+    SitemapSyncRunRead,
+    SitemapSyncTriggerRequest,
     SourceRead,
 )
 from app.services.knowledge.embedder import get_embedder, reindex_chunks
@@ -40,6 +56,11 @@ from app.services.knowledge.ingestion import (
     run_scheduled_ingestion,
 )
 from app.services.knowledge.rag import answer_knowledge_query
+from app.services.knowledge.sitemap_sync import (
+    SitemapSyncService,
+    _refresh_sitemap_counters,
+    run_sitemap_sync_background,
+)
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
 
@@ -65,6 +86,7 @@ class QueryCitationOut(BaseModel):
     chunk_id: uuid.UUID
     quoted_text: str
     score: float
+    source_url: Optional[str] = None
 
 
 class KnowledgeQueryResponse(BaseModel):
@@ -86,6 +108,14 @@ class KnowledgeQueryResponse(BaseModel):
 
 class MessageFeedbackRequest(BaseModel):
     feedback: Literal["up", "down", "positive", "negative"]
+
+
+class BulkDeleteSourcesRequest(BaseModel):
+    source_ids: list[uuid.UUID] = Field(min_length=1, max_length=1000)
+
+
+class BulkDeleteConversationsRequest(BaseModel):
+    conversation_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
 
 
 class SourceCrawlRequest(BaseModel):
@@ -171,6 +201,7 @@ async def require_user_or_crawl_token(
 async def query_knowledge_brain(
     payload: KnowledgeQueryRequest,
     current_user: User = Depends(get_current_user),
+    current_org: Organization = Depends(get_current_organization),
     db: AsyncSession = Depends(get_db),
 ) -> KnowledgeQueryResponse:
     """Answer a question strictly grounded in indexed Knowledge Brain chunks."""
@@ -178,6 +209,7 @@ async def query_knowledge_brain(
         db,
         query=payload.query,
         user_id=current_user.id,
+        organization_id=current_org.id,
         conversation_id=payload.conversation_id,
         collection_id=payload.collection_id,
         source_ids=payload.source_ids,
@@ -205,6 +237,7 @@ async def query_knowledge_brain(
                 chunk_id=c.chunk_id,
                 quoted_text=c.quoted_text,
                 score=c.score,
+                source_url=c.source_url,
             )
             for c in res.citations
         ],
@@ -219,10 +252,16 @@ async def list_conversations(
     collection_id: Optional[uuid.UUID] = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     _current_user: User = Depends(get_current_user),
+    current_org: Organization = Depends(get_current_organization),
     db: AsyncSession = Depends(get_db),
 ) -> list[ConversationRead]:
     """List Knowledge Brain chat conversations."""
-    stmt = select(Conversation).order_by(Conversation.updated_at.desc()).limit(limit)
+    stmt = (
+        select(Conversation)
+        .where(Conversation.organization_id == current_org.id)
+        .order_by(Conversation.updated_at.desc())
+        .limit(limit)
+    )
     if collection_id is not None:
         stmt = stmt.where(Conversation.collection_id == collection_id)
     res = await db.execute(stmt)
@@ -247,7 +286,64 @@ async def get_conversation_messages(
         .order_by(Message.created_at.asc())
     )
     res = await db.execute(stmt)
-    return [MessageRead.model_validate(msg) for msg in res.scalars().all()]
+    messages = list(res.scalars().all())
+    source_ids = {
+        cit.source_id
+        for msg in messages
+        for cit in (msg.citations or [])
+        if cit.source_id is not None
+    }
+    source_meta: dict[uuid.UUID, tuple[str, Optional[str]]] = {}
+    if source_ids:
+        src_rows = await db.execute(
+            select(Source.id, Source.title, Source.source_url).where(Source.id.in_(source_ids))
+        )
+        source_meta = {row[0]: (row[1], row[2]) for row in src_rows.all()}
+
+    out: list[MessageRead] = []
+    for msg in messages:
+        msg_read = MessageRead.model_validate(msg)
+        for cit_read in msg_read.citations:
+            meta = source_meta.get(cit_read.source_id)
+            if meta is not None:
+                cit_read.source_title = meta[0]
+                cit_read.source_url = meta[1]
+        out.append(msg_read)
+    return out
+
+
+@router.delete("/conversations/{conversation_id}")
+async def delete_conversation(
+    conversation_id: uuid.UUID,
+    _current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Delete a single Knowledge Brain conversation and its messages/citations."""
+    res = await db.execute(select(Conversation).where(Conversation.id == conversation_id))
+    conv = res.scalar_one_or_none()
+    if conv is None:
+        raise NotFoundError(f"Conversation '{conversation_id}' not found")
+    await db.delete(conv)
+    await db.commit()
+    return {"deleted": True, "id": str(conversation_id)}
+
+
+@router.post("/conversations/bulk-delete")
+async def bulk_delete_conversations(
+    payload: BulkDeleteConversationsRequest,
+    _current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Delete multiple Knowledge Brain conversations in one transaction."""
+    res = await db.execute(
+        select(Conversation).where(Conversation.id.in_(payload.conversation_ids))
+    )
+    convs = list(res.scalars().all())
+    deleted_ids = [str(c.id) for c in convs]
+    for conv in convs:
+        await db.delete(conv)
+    await db.commit()
+    return {"deleted": True, "deleted_count": len(convs), "deleted_ids": deleted_ids}
 
 
 @router.post("/messages/{message_id}/feedback", response_model=MessageRead)
@@ -278,6 +374,7 @@ async def submit_message_feedback(
 async def create_source(
     request: Request,
     _current_user: User = Depends(get_current_user),
+    current_org: Organization = Depends(get_current_organization),
     db: AsyncSession = Depends(get_db),
 ) -> SourceIngestResponse:
     """Ingest either a multipart uploaded file or a JSON URL/sitemap crawl request."""
@@ -307,6 +404,7 @@ async def create_source(
             filename=uploaded.filename or "upload.txt",
             content_bytes=content_bytes,
             collection_id=collection_uuid,
+            organization_id=current_org.id,
             title=title_str,
             mime_type=getattr(uploaded, "content_type", None),
         )
@@ -330,6 +428,7 @@ async def create_source(
         db,
         source_url=crawl_req.source_url,
         collection_id=crawl_req.collection_id,
+        organization_id=current_org.id,
         title=crawl_req.title,
         max_depth=crawl_req.max_depth,
         max_pages=crawl_req.max_pages,
@@ -354,12 +453,21 @@ async def list_sources(
     collection_id: Optional[uuid.UUID] = Query(default=None),
     status_filter: Optional[str] = Query(default=None, alias="status"),
     source_type: Optional[str] = Query(default=None),
+    include_inactive: bool = Query(default=False),
     limit: int = Query(default=100, ge=1, le=500),
     _current_user: User = Depends(get_current_user),
+    current_org: Organization = Depends(get_current_organization),
     db: AsyncSession = Depends(get_db),
 ) -> list[SourceRead]:
     """List ingested Knowledge Brain sources with optional collection/status filters."""
-    stmt = select(Source).order_by(Source.created_at.desc()).limit(limit)
+    stmt = (
+        select(Source)
+        .where(Source.organization_id == current_org.id)
+        .order_by(Source.created_at.desc())
+        .limit(limit)
+    )
+    if not include_inactive:
+        stmt = stmt.where(Source.is_active.is_(True))
     if collection_id is not None:
         stmt = stmt.where(Source.collection_id == collection_id)
     if status_filter:
@@ -391,18 +499,92 @@ async def delete_source(
         except OSError:
             pass
 
+    sitemap_id_raw = (source.metadata_json or {}).get("sitemap_source_id")
+    await db.execute(
+        update(SitemapArticle)
+        .where(SitemapArticle.source_id == source_id)
+        .values(source_id=None, is_active=False, status="inactive", chunk_count=0)
+    )
     await db.delete(source)
+    await db.flush()
+
+    if sitemap_id_raw:
+        try:
+            sm_uuid = uuid.UUID(str(sitemap_id_raw))
+            sm_res = await db.execute(select(SitemapSource).where(SitemapSource.id == sm_uuid))
+            sm_obj = sm_res.scalar_one_or_none()
+            if sm_obj is not None:
+                await _refresh_sitemap_counters(db, sm_obj)
+        except (ValueError, TypeError):
+            pass
+
     await db.commit()
     return {"deleted": True, "id": str(source_id)}
+
+
+@router.post("/sources/bulk-delete")
+async def bulk_delete_sources(
+    payload: BulkDeleteSourcesRequest,
+    _current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Bulk-delete selected Knowledge Brain sources and refresh linked sitemap counters."""
+    res = await db.execute(select(Source).where(Source.id.in_(payload.source_ids)))
+    sources = list(res.scalars().all())
+    if not sources:
+        return {"deleted": True, "deleted_count": 0, "deleted_ids": []}
+
+    deleted_uuid_list = [s.id for s in sources]
+    deleted_ids = [str(sid) for sid in deleted_uuid_list]
+    affected_sitemap_ids: set[uuid.UUID] = set()
+
+    for src in sources:
+        if src.storage_path:
+            try:
+                path = Path(src.storage_path)
+                if path.is_file():
+                    path.unlink()
+            except OSError:
+                pass
+        raw_sm_id = (src.metadata_json or {}).get("sitemap_source_id")
+        if raw_sm_id:
+            try:
+                affected_sitemap_ids.add(uuid.UUID(str(raw_sm_id)))
+            except (ValueError, TypeError):
+                pass
+
+    await db.execute(
+        update(SitemapArticle)
+        .where(SitemapArticle.source_id.in_(deleted_uuid_list))
+        .values(source_id=None, is_active=False, status="inactive", chunk_count=0)
+    )
+    for src in sources:
+        await db.delete(src)
+    await db.flush()
+
+    if affected_sitemap_ids:
+        sm_res = await db.execute(
+            select(SitemapSource).where(SitemapSource.id.in_(affected_sitemap_ids))
+        )
+        for sm_obj in sm_res.scalars().all():
+            await _refresh_sitemap_counters(db, sm_obj)
+
+    await db.commit()
+    return {"deleted": True, "deleted_count": len(sources), "deleted_ids": deleted_ids}
 
 
 @router.get("/collections", response_model=list[CollectionRead])
 async def list_collections(
     _current_user: User = Depends(get_current_user),
+    current_org: Organization = Depends(get_current_organization),
     db: AsyncSession = Depends(get_db),
 ) -> list[CollectionRead]:
     """List Knowledge Brain collections."""
-    stmt = select(Collection).order_by(Collection.is_default.desc(), Collection.created_at.asc())
+    stmt = (
+        select(Collection)
+        .where(Collection.organization_id == current_org.id)
+        .order_by(Collection.is_default.desc(), Collection.created_at.asc())
+    )
     res = await db.execute(stmt)
     return [CollectionRead.model_validate(row) for row in res.scalars().all()]
 
@@ -411,6 +593,7 @@ async def list_collections(
 async def create_collection(
     payload: CollectionCreate,
     current_user: User = Depends(get_current_user),
+    current_org: Organization = Depends(get_current_organization),
     db: AsyncSession = Depends(get_db),
 ) -> CollectionRead:
     """Create a new Knowledge Brain collection."""
@@ -418,6 +601,7 @@ async def create_collection(
         name=payload.name.strip(),
         description=payload.description,
         owner_id=current_user.id,
+        organization_id=current_org.id,
         is_default=payload.is_default,
     )
     db.add(collection)
@@ -576,10 +760,16 @@ async def list_escalations(
     source_entity_type: Optional[str] = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     _current_user: User = Depends(get_current_user),
+    current_org: Organization = Depends(get_current_organization),
     db: AsyncSession = Depends(get_db),
 ) -> list[EscalationRead]:
     """List human-in-the-loop escalations."""
-    stmt = select(Escalation).order_by(Escalation.created_at.desc()).limit(limit)
+    stmt = (
+        select(Escalation)
+        .where(Escalation.organization_id == current_org.id)
+        .order_by(Escalation.created_at.desc())
+        .limit(limit)
+    )
     if status_filter:
         stmt = stmt.where(Escalation.status == status_filter)
     if source_entity_type:
@@ -611,3 +801,240 @@ async def resolve_escalation(
     await db.commit()
     await db.refresh(escalation)
     return EscalationRead.model_validate(escalation)
+
+
+# --- Sitemap Integration Endpoints (e.g., Brilliant Directories Support) ---
+
+
+@router.get("/sitemaps", response_model=list[SitemapSourceRead])
+async def list_sitemap_sources(
+    _current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[SitemapSourceRead]:
+    """List configured XML sitemap sources and live synchronization counters."""
+    res = await db.execute(select(SitemapSource).order_by(SitemapSource.created_at.desc()))
+    return [SitemapSourceRead.model_validate(row) for row in res.scalars().all()]
+
+
+@router.post("/sitemaps", response_model=SitemapSourceRead, status_code=status.HTTP_201_CREATED)
+async def create_sitemap_source(
+    payload: Optional[SitemapSourceCreate] = Body(default=None),
+    _current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> SitemapSourceRead:
+    """Create or return an existing XML sitemap source (defaults to Brilliant Directories Support)."""
+    req = payload or SitemapSourceCreate()
+    service = SitemapSyncService()
+    sitemap = await service.create_or_get_source(db, req)
+    return SitemapSourceRead.model_validate(sitemap)
+
+
+@router.get("/sitemaps/{sitemap_id}", response_model=SitemapSourceRead)
+@router.get("/sitemaps/{sitemap_id}/status", response_model=SitemapSourceRead)
+async def get_sitemap_source_status(
+    sitemap_id: uuid.UUID,
+    _current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> SitemapSourceRead:
+    """Return status, discovery count, indexed count, failed count, and chunk total."""
+    res = await db.execute(select(SitemapSource).where(SitemapSource.id == sitemap_id))
+    sitemap = res.scalar_one_or_none()
+    if sitemap is None:
+        raise NotFoundError(f"Sitemap source '{sitemap_id}' not found")
+    return SitemapSourceRead.model_validate(sitemap)
+
+
+@router.post("/sitemaps/{sitemap_id}/test", response_model=SitemapConnectionTestResult)
+async def test_sitemap_connectivity(
+    sitemap_id: uuid.UUID,
+    _current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> SitemapConnectionTestResult:
+    """Verify live reachability, robots.txt allowance, XML validity, and discovered URL counts."""
+    service = SitemapSyncService()
+    result = await service.test_connection(db, sitemap_id)
+    return SitemapConnectionTestResult(**result)
+
+
+async def _handle_sitemap_sync_action(
+    sitemap_id: uuid.UUID,
+    mode: str,
+    payload: Optional[SitemapSyncTriggerRequest],
+    background_tasks: BackgroundTasks,
+    db: AsyncSession,
+) -> SitemapSyncActionOut:
+    res = await db.execute(select(SitemapSource).where(SitemapSource.id == sitemap_id))
+    sitemap = res.scalar_one_or_none()
+    if sitemap is None:
+        raise NotFoundError(f"Sitemap source '{sitemap_id}' not found")
+    if sitemap.is_paused:
+        raise ValidationError(
+            f"Sitemap source '{sitemap.name}' is paused. Resume it before starting a sync."
+        )
+
+    req = payload or SitemapSyncTriggerRequest()
+    if req.run_in_background:
+        sitemap.last_sync_status = "queued"
+        sitemap.last_error = None
+        await db.commit()
+        background_tasks.add_task(
+            run_sitemap_sync_background,
+            sitemap_id,
+            mode=mode,
+            max_articles=req.max_articles,
+        )
+        return SitemapSyncActionOut(
+            sitemap_source_id=sitemap_id,
+            mode=mode,
+            queued=True,
+            status="queued",
+            run=None,
+        )
+
+    service = SitemapSyncService()
+    sync_run = await service.run_sync(
+        db,
+        sitemap_id,
+        mode=mode,
+        max_articles=req.max_articles,
+    )
+    return SitemapSyncActionOut(
+        sitemap_source_id=sitemap_id,
+        mode=mode,
+        queued=False,
+        status=sync_run.status,
+        run=SitemapSyncRunRead.model_validate(sync_run),
+    )
+
+
+@router.post("/sitemaps/{sitemap_id}/ingest", response_model=SitemapSyncActionOut)
+async def start_sitemap_full_ingestion(
+    sitemap_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    payload: Optional[SitemapSyncTriggerRequest] = Body(default=None),
+    _actor: Optional[User] = Depends(require_user_or_crawl_token),
+    db: AsyncSession = Depends(get_db),
+) -> SitemapSyncActionOut:
+    """Trigger initial or full XML sitemap ingestion."""
+    return await _handle_sitemap_sync_action(sitemap_id, "full", payload, background_tasks, db)
+
+
+@router.post("/sitemaps/{sitemap_id}/sync", response_model=SitemapSyncActionOut)
+async def trigger_sitemap_incremental_sync(
+    sitemap_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    payload: Optional[SitemapSyncTriggerRequest] = Body(default=None),
+    _actor: Optional[User] = Depends(require_user_or_crawl_token),
+    db: AsyncSession = Depends(get_db),
+) -> SitemapSyncActionOut:
+    """Trigger incremental synchronization for new, changed, or removed sitemap articles."""
+    return await _handle_sitemap_sync_action(sitemap_id, "incremental", payload, background_tasks, db)
+
+
+@router.post("/sitemaps/{sitemap_id}/retry-failed", response_model=SitemapSyncActionOut)
+async def retry_failed_sitemap_articles(
+    sitemap_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    payload: Optional[SitemapSyncTriggerRequest] = Body(default=None),
+    _current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> SitemapSyncActionOut:
+    """Retry previously failed article URLs for a sitemap source."""
+    return await _handle_sitemap_sync_action(sitemap_id, "retry_failed", payload, background_tasks, db)
+
+
+@router.post("/sitemaps/{sitemap_id}/pause", response_model=SitemapSourceRead)
+async def pause_sitemap_source(
+    sitemap_id: uuid.UUID,
+    _current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> SitemapSourceRead:
+    """Pause scheduled and manual synchronizations for a sitemap source."""
+    service = SitemapSyncService()
+    sitemap = await service.pause_source(db, sitemap_id)
+    return SitemapSourceRead.model_validate(sitemap)
+
+
+@router.post("/sitemaps/{sitemap_id}/resume", response_model=SitemapSourceRead)
+async def resume_sitemap_source(
+    sitemap_id: uuid.UUID,
+    _current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> SitemapSourceRead:
+    """Resume a paused sitemap source."""
+    service = SitemapSyncService()
+    sitemap = await service.resume_source(db, sitemap_id)
+    return SitemapSourceRead.model_validate(sitemap)
+
+
+@router.get("/sitemaps/{sitemap_id}/articles", response_model=list[SitemapArticleRead])
+async def list_sitemap_articles(
+    sitemap_id: uuid.UUID,
+    status_filter: Optional[str] = Query(default=None, alias="status"),
+    active_only: Optional[bool] = Query(default=None),
+    search: Optional[str] = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    _current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[SitemapArticleRead]:
+    """List discovered/indexed/failed/inactive sitemap articles for inspection."""
+    parent = await db.execute(select(SitemapSource.id).where(SitemapSource.id == sitemap_id))
+    if parent.scalar_one_or_none() is None:
+        raise NotFoundError(f"Sitemap source '{sitemap_id}' not found")
+
+    stmt = (
+        select(SitemapArticle)
+        .where(SitemapArticle.sitemap_source_id == sitemap_id)
+        .order_by(SitemapArticle.updated_at.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    if status_filter:
+        stmt = stmt.where(SitemapArticle.status == status_filter)
+    if active_only is not None:
+        stmt = stmt.where(SitemapArticle.is_active.is_(active_only))
+    if search and search.strip():
+        pattern = f"%{search.strip()}%"
+        stmt = stmt.where(
+            SitemapArticle.title.ilike(pattern) | SitemapArticle.article_url.ilike(pattern)
+        )
+    res = await db.execute(stmt)
+    return [SitemapArticleRead.model_validate(row) for row in res.scalars().all()]
+
+
+@router.get("/sitemaps/{sitemap_id}/logs", response_model=list[SitemapSyncRunRead])
+async def list_sitemap_sync_logs(
+    sitemap_id: uuid.UUID,
+    limit: int = Query(default=25, ge=1, le=100),
+    _current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[SitemapSyncRunRead]:
+    """Return chronological synchronization run history and per-run event logs."""
+    parent = await db.execute(select(SitemapSource.id).where(SitemapSource.id == sitemap_id))
+    if parent.scalar_one_or_none() is None:
+        raise NotFoundError(f"Sitemap source '{sitemap_id}' not found")
+
+    res = await db.execute(
+        select(SitemapSyncRun)
+        .where(SitemapSyncRun.sitemap_source_id == sitemap_id)
+        .order_by(SitemapSyncRun.started_at.desc())
+        .limit(limit)
+    )
+    return [SitemapSyncRunRead.model_validate(row) for row in res.scalars().all()]
+
+
+@router.delete("/sitemaps/{sitemap_id}")
+async def delete_sitemap_source(
+    sitemap_id: uuid.UUID,
+    _current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Delete a SitemapSource registration (preserving indexed Sources unless deleted individually)."""
+    res = await db.execute(select(SitemapSource).where(SitemapSource.id == sitemap_id))
+    sitemap = res.scalar_one_or_none()
+    if sitemap is None:
+        raise NotFoundError(f"Sitemap source '{sitemap_id}' not found")
+    await db.delete(sitemap)
+    await db.commit()
+    return {"deleted": True, "id": str(sitemap_id)}

@@ -14,9 +14,9 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Always prefer configured DATABASE_SYNC_URL from settings
+# Always prefer configured DATABASE_SYNC_URL from settings (escape '%' for configparser)
 if settings.DATABASE_SYNC_URL:
-    config.set_main_option("sqlalchemy.url", settings.DATABASE_SYNC_URL)
+    config.set_main_option("sqlalchemy.url", settings.DATABASE_SYNC_URL.replace("%", "%%"))
 
 target_metadata = Base.metadata
 

@@ -84,6 +84,8 @@ class EmailFeedbackRead(ORMBaseSchema):
 class EmailRecordRead(ORMBaseSchema):
     id: uuid.UUID
     user_id: Optional[uuid.UUID] = None
+    organization_id: Optional[uuid.UUID] = None
+    intake_source: str = "manual"
     external_message_id: Optional[str] = None
     sender_email: str
     sender_name: Optional[str] = None
@@ -108,6 +110,7 @@ class ProjectCreate(BaseModel):
 class ProjectRead(ORMBaseSchema):
     id: uuid.UUID
     owner_id: Optional[uuid.UUID] = None
+    organization_id: Optional[uuid.UUID] = None
     name: str
     client_name: Optional[str] = None
     description: Optional[str] = None
@@ -115,6 +118,23 @@ class ProjectRead(ORMBaseSchema):
     current_scope_version_id: Optional[uuid.UUID] = None
     created_at: datetime
     updated_at: datetime
+
+
+class ScopeShareLinkCreate(BaseModel):
+    expires_in_days: Optional[int] = Field(default=None, ge=1, le=365)
+
+
+class ScopeShareLinkRead(ORMBaseSchema):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    scope_version_id: uuid.UUID
+    organization_id: Optional[uuid.UUID] = None
+    token: str
+    expires_at: Optional[datetime] = None
+    is_revoked: bool
+    view_count: int
+    last_viewed_at: Optional[datetime] = None
+    created_at: datetime
 
 
 class MeetingCreate(BaseModel):

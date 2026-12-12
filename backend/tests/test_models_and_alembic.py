@@ -34,6 +34,9 @@ EXPECTED_TABLES = {
     "scope_changes",
     "ai_usage_logs",
     "evaluation_runs",
+    "sitemap_sources",
+    "sitemap_articles",
+    "sitemap_sync_runs",
 }
 
 
@@ -66,5 +69,9 @@ def test_alembic_initial_migration_loads_cleanly() -> None:
     alembic_cfg.set_main_option("script_location", str(backend_dir / "alembic"))
     script = ScriptDirectory.from_config(alembic_cfg)
     revisions = list(script.walk_revisions())
-    assert len(revisions) == 1
-    assert revisions[0].revision == "0001_initial_schema"
+    assert len(revisions) == 3
+    assert {r.revision for r in revisions} == {
+        "0001_initial_schema",
+        "0002_bd_sitemap",
+        "0003_multitenancy_webhooks_sharing",
+    }

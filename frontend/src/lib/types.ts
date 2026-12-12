@@ -71,10 +71,133 @@ export interface CitationItem {
   index: number;
   sourceId: string;
   sourceTitle: string;
+  sourceUrl?: string;
   pageNumber: number;
   chunkId: string;
   score: number;
   excerpt: string;
+}
+
+export interface SitemapSourceItem {
+  id: string;
+  collectionId: string;
+  name: string;
+  sitemapUrl: string;
+  sourceType: string;
+  status: string;
+  isPaused: boolean;
+  connectionStatus: string;
+  lastSyncStatus: string;
+  totalUrlsDiscovered: number;
+  ingestedCount: number;
+  failedCount: number;
+  inactiveCount: number;
+  totalChunks: number;
+  lastSyncedAt?: string | null;
+  lastError?: string | null;
+  configJson: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SitemapConnectionTestResult {
+  sitemapUrl: string;
+  reachable: boolean;
+  robotsAllowed: boolean;
+  xmlValid: boolean;
+  totalUrlsDiscovered: number;
+  articleUrlsDiscovered: number;
+  nestedSitemapsCount: number;
+  latencyMs: number;
+  error?: string | null;
+}
+
+export interface SitemapArticleItem {
+  id: string;
+  sitemapSourceId: string;
+  sourceId?: string | null;
+  articleUrl: string;
+  canonicalUrl?: string | null;
+  articleId?: string | null;
+  title: string;
+  lastmod?: string | null;
+  contentHash?: string | null;
+  status: string;
+  isActive: boolean;
+  chunkCount: number;
+  errorMessage?: string | null;
+  lastStatusCode?: number | null;
+  attempts: number;
+  lastCrawledAt?: string | null;
+  updatedAt: string;
+}
+
+export interface SitemapSyncRunItem {
+  id: string;
+  sitemapSourceId: string;
+  runType: string;
+  status: string;
+  discoveredUrls: number;
+  newArticles: number;
+  updatedArticles: number;
+  unchangedArticles: number;
+  deactivatedArticles: number;
+  failedArticles: number;
+  logsJson: Array<Record<string, unknown>>;
+  errorMessage?: string | null;
+  startedAt: string;
+  finishedAt?: string | null;
+}
+
+export interface OrganizationItem {
+  id: string;
+  name: string;
+  slug: string;
+  inbound_email_address?: string | null;
+  is_default: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ScopeShareLinkItem {
+  id: string;
+  project_id: string;
+  scope_version_id: string;
+  token: string;
+  share_path: string;
+  expires_at?: string | null;
+  is_revoked: boolean;
+  view_count: number;
+  last_viewed_at?: string | null;
+  created_at: string;
+}
+
+export interface SharedProposalData {
+  projectName: string;
+  clientName: string;
+  versionLabel: string;
+  lockedAt?: string | null;
+  requirements: {
+    id: string;
+    code: string;
+    title: string;
+    classification: RequirementClassification;
+    priority: string;
+    feasibility: FeasibilityStatus;
+    feasibilityNote: string;
+  }[];
+  estimateItems: EstimateLineItem[];
+  proposalMarkdown: string;
+  viewCount: number;
+  expiresAt?: string | null;
+}
+
+export interface SitemapSyncActionResult {
+  sitemapSourceId: string;
+  mode: string;
+  queued: boolean;
+  status: string;
+  run?: SitemapSyncRunItem | null;
 }
 
 export interface ChatMessage {
@@ -122,6 +245,49 @@ export interface IngestionJobItem {
   finishedAt?: string | null;
 }
 
+export interface OrganizationItem {
+  id: string;
+  name: string;
+  slug: string;
+  inbound_email_address?: string | null;
+  is_default: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ScopeShareLinkItem {
+  id: string;
+  project_id: string;
+  scope_version_id: string;
+  token: string;
+  share_path: string;
+  expires_at?: string | null;
+  is_revoked: boolean;
+  view_count: number;
+  last_viewed_at?: string | null;
+  created_at: string;
+}
+
+export interface SharedProposalData {
+  projectName: string;
+  clientName: string;
+  versionLabel: string;
+  lockedAt?: string | null;
+  requirements: {
+    id: string;
+    code: string;
+    title: string;
+    classification: RequirementClassification;
+    priority: string;
+    feasibility: FeasibilityStatus;
+    feasibilityNote: string;
+  }[];
+  estimateItems: EstimateLineItem[];
+  proposalMarkdown: string;
+  viewCount: number;
+  expiresAt?: string | null;
+}
+
 export interface IngestionStatusSummary {
   jobs: IngestionJobItem[];
   summary: {
@@ -152,6 +318,7 @@ export type DraftStatus = "AI-Generated Draft" | "Human-Approved" | "Rejected" |
 
 export interface EmailRecordItem {
   id: string;
+  intakeSource?: string;
   senderName: string;
   senderEmail: string;
   subject: string;
@@ -251,6 +418,7 @@ export interface ScopeWorkspaceData {
   meetingDate: string;
   baselineLocked: boolean;
   baselineVersion: string;
+  baselineVersionId?: string | null;
   latestVersionId?: string | null;
   transcriptSegments: {
     id: string;

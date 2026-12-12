@@ -159,6 +159,70 @@ def chunk_text(
     return chunks
 
 
+def chunk_structured_markdown(
+    markdown_text: str,
+    *,
+    page_number: int = 1,
+    page_id: Optional[uuid.UUID] = None,
+    chunk_size: int = 1000,
+    chunk_overlap: int = 150,
+    start_chunk_index: int = 0,
+    base_metadata: Optional[dict[str, Any]] = None,
+) -> list[TextChunk]:
+    """Split structured Markdown along heading boundaries while preserving section_heading and char offsets."""
+    if not markdown_text or not markdown_text.strip():
+        return []
+
+    heading_line_re = re.compile(r"^(#{1,4})\s+(.+?)\s*$")
+    lines = markdown_text.splitlines(keepends=True)
+
+    # Identify (section_start_char, section_end_char, section_heading) spans
+    sections: list[tuple[int, int, str]] = []
+    current_heading = ""
+    current_start = 0
+    cursor = 0
+
+    for line in lines:
+        stripped = line.strip()
+        match = heading_line_re.match(stripped)
+        if match and cursor > current_start:
+            sections.append((current_start, cursor, current_heading))
+            current_start = cursor
+            current_heading = match.group(2).strip()
+        elif match and not current_heading:
+            current_heading = match.group(2).strip()
+        cursor += len(line)
+
+    if current_start < len(markdown_text):
+        sections.append((current_start, len(markdown_text), current_heading))
+
+    chunks: list[TextChunk] = []
+    next_idx = start_chunk_index
+    for sec_start, sec_end, sec_heading in sections:
+        sec_text = markdown_text[sec_start:sec_end]
+        if not sec_text.strip():
+            continue
+        sec_meta = dict(base_metadata or {})
+        if sec_heading:
+            sec_meta["section_heading"] = sec_heading
+        sec_chunks = chunk_text(
+            sec_text,
+            page_number=page_number,
+            page_id=page_id,
+            chunk_size=chunk_size,
+            chunk_overlap=chunk_overlap,
+            start_chunk_index=next_idx,
+            base_metadata=sec_meta,
+        )
+        for ch in sec_chunks:
+            ch.char_start += sec_start
+            ch.char_end += sec_start
+            chunks.append(ch)
+        next_idx += len(sec_chunks)
+
+    return chunks
+
+
 def chunk_pages(
     pages: list[ParsedPage],
     *,
@@ -169,15 +233,31 @@ def chunk_pages(
     all_chunks: list[TextChunk] = []
     next_index = 0
     for page in pages:
-        page_chunks = chunk_text(
-            page.cleaned_text,
-            page_number=page.page_number,
-            page_id=page.page_id,
-            chunk_size=chunk_size,
-            chunk_overlap=chunk_overlap,
-            start_chunk_index=next_index,
-            base_metadata={"page_number": page.page_number, "page_title": page.title},
-        )
+        meta = {
+            **dict(page.metadata or {}),
+            "page_number": page.page_number,
+            "page_title": page.title,
+        }
+        if page.metadata.get("structured_markdown"):
+            page_chunks = chunk_structured_markdown(
+                page.cleaned_text,
+                page_number=page.page_number,
+                page_id=page.page_id,
+                chunk_size=chunk_size,
+                chunk_overlap=chunk_overlap,
+                start_chunk_index=next_index,
+                base_metadata=meta,
+            )
+        else:
+            page_chunks = chunk_text(
+                page.cleaned_text,
+                page_number=page.page_number,
+                page_id=page.page_id,
+                chunk_size=chunk_size,
+                chunk_overlap=chunk_overlap,
+                start_chunk_index=next_index,
+                base_metadata=meta,
+            )
         all_chunks.extend(page_chunks)
         next_index += len(page_chunks)
     return all_chunks
@@ -443,6 +523,220 @@ class _StdlibHTMLTextParser(StdlibHTMLParser):
             self.title_parts.append(data)
         else:
             self.text_parts.append(data)
+
+
+@dataclass
+class ExtractedArticle:
+    """Structured Markdown and metadata extracted from a support documentation article."""
+
+    title: str
+    canonical_url: str
+    article_id: Optional[str]
+    lastmod: Optional[str]
+    markdown_text: str
+    cleaned_text: str
+    headings: list[str] = field(default_factory=list)
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+_NOISE_SELECTORS = (
+    "script, style, noscript, svg, nav, footer, aside, form, "
+    "[role='navigation'], .breadcrumb, .breadcrumbs, .cookie-banner, "
+    ".cookie-notice, #cookie-notice, .related-articles, .article-votes, "
+    ".feedback-form, .sidebar, .social-share, .advertisement, .ad-banner"
+)
+
+
+def _clean_article_title(raw_title: str) -> str:
+    cleaned = clean_text(raw_title)
+    for suffix in (
+        "| Brilliant Directories Documentation | BD Support",
+        "| Brilliant Directories Documentation",
+        "| BD Support",
+    ):
+        if cleaned.endswith(suffix):
+            cleaned = cleaned[: -len(suffix)].strip()
+    return cleaned.strip(" -|")
+
+
+def _node_to_markdown(node: Any) -> str:
+    """Convert BeautifulSoup DOM subtree into clean Markdown preserving lists, steps, tables, and code."""
+    from bs4 import NavigableString, Tag
+
+    blocks: list[str] = []
+
+    def _inline_text(el: Any) -> str:
+        if isinstance(el, NavigableString):
+            return str(el)
+        if not isinstance(el, Tag):
+            return ""
+        name = el.name.lower()
+        if name == "code" and (el.parent is None or el.parent.name.lower() != "pre"):
+            txt = el.get_text(" ", strip=True)
+            return f"`{txt}`" if txt else ""
+        if name == "br":
+            return "\n"
+        if name == "a":
+            txt = el.get_text(" ", strip=True)
+            href = (el.get("href") or "").strip()
+            if txt and href and href.startswith(("http://", "https://")):
+                return f"[{txt}]({href})"
+            return txt
+        return "".join(_inline_text(c) for c in el.children)
+
+    def _walk(el: Any) -> None:
+        if not isinstance(el, Tag):
+            return
+        name = el.name.lower()
+        if name in {"h1", "h2", "h3", "h4"}:
+            level = int(name[1])
+            txt = _MULTISPACE_RE.sub(" ", el.get_text(" ", strip=True)).strip()
+            if txt:
+                blocks.append(f"{'#' * level} {txt}")
+            return
+        if name == "pre":
+            code_txt = el.get_text("\n").strip("\n")
+            if code_txt.strip():
+                blocks.append(f"```\n{code_txt}\n```")
+            return
+        if name in {"ul", "ol"}:
+            lines: list[str] = []
+            idx = 1
+            for li in el.find_all("li", recursive=False):
+                item_txt = _MULTISPACE_RE.sub(" ", _inline_text(li)).strip()
+                if item_txt:
+                    prefix = f"{idx}." if name == "ol" else "-"
+                    lines.append(f"{prefix} {item_txt}")
+                    idx += 1
+            if lines:
+                blocks.append("\n".join(lines))
+            return
+        if name == "table":
+            rows_md: list[str] = []
+            for r_idx, tr in enumerate(el.find_all("tr")):
+                cells = [
+                    _MULTISPACE_RE.sub(" ", c.get_text(" ", strip=True)).replace("|", "\\|").strip()
+                    for c in tr.find_all(["th", "td"])
+                ]
+                if any(cells):
+                    rows_md.append("| " + " | ".join(cells) + " |")
+                    if r_idx == 0:
+                        rows_md.append("| " + " | ".join("---" for _ in cells) + " |")
+            if rows_md:
+                blocks.append("\n".join(rows_md))
+            return
+        if name in {"p", "blockquote"}:
+            txt = _MULTISPACE_RE.sub(" ", _inline_text(el)).strip()
+            if txt:
+                blocks.append(f"> {txt}" if name == "blockquote" else txt)
+            return
+
+        # Generic container: recurse into block children or emit direct text if leaf
+        block_children = el.find_all(
+            ["h1", "h2", "h3", "h4", "p", "ul", "ol", "table", "pre", "blockquote", "div", "section"],
+            recursive=False,
+        )
+        if block_children:
+            for child in el.children:
+                if isinstance(child, Tag):
+                    _walk(child)
+                elif isinstance(child, NavigableString):
+                    t = _MULTISPACE_RE.sub(" ", str(child)).strip()
+                    if t:
+                        blocks.append(t)
+        else:
+            txt = _MULTISPACE_RE.sub(" ", _inline_text(el)).strip()
+            if txt:
+                blocks.append(txt)
+
+    _walk(node)
+    joined = "\n\n".join(b for b in blocks if b.strip())
+    return _MULTINEWLINE_RE.sub("\n\n", joined).strip()
+
+
+def extract_article_markdown(
+    html: str,
+    source_url: str,
+    *,
+    lastmod: Optional[str] = None,
+) -> ExtractedArticle:
+    """Extract clean article Markdown, canonical URL, headings, and metadata from HTML."""
+    from bs4 import BeautifulSoup
+    from app.services.knowledge.crawler import extract_article_id_from_url
+
+    soup = BeautifulSoup(html, "html.parser")
+
+    canon_tag = soup.find("link", rel="canonical")
+    canonical_url = (canon_tag.get("href") or "").strip() if canon_tag else ""
+    if not canonical_url:
+        canonical_url = source_url
+
+    detected_lastmod = lastmod
+    if not detected_lastmod:
+        meta_mod = soup.find("meta", attrs={"property": "article:modified_time"}) or soup.find(
+            "meta", attrs={"name": "last-modified"}
+        )
+        if meta_mod and meta_mod.get("content"):
+            detected_lastmod = str(meta_mod["content"]).strip()
+
+    # Extract clean article title before decomposing containers
+    raw_title = ""
+    h1_node = soup.select_one("h1.heading, .article-header h1, main h1, article h1, h1")
+    if h1_node is not None and h1_node.get_text(" ", strip=True):
+        raw_title = h1_node.get_text(" ", strip=True)
+    elif soup.title and soup.title.string:
+        raw_title = soup.title.string
+    title = _clean_article_title(raw_title) or source_url
+
+    # Strip navigation, footers, cookie notices, breadcrumbs, ads, scripts
+    for noise in soup.select(_NOISE_SELECTORS):
+        noise.decompose()
+
+    article_root = (
+        soup.select_one("#article-body")
+        or soup.select_one(".article-body")
+        or soup.select_one("article")
+        or soup.select_one("main")
+        or soup.body
+        or soup
+    )
+
+    body_md = _node_to_markdown(article_root)
+    if not body_md and article_root is not None:
+        body_md = clean_text(article_root.get_text(separator="\n"))
+
+    # Ensure top H1 title anchors the Markdown document without duplicating an existing identical H1
+    first_line = body_md.splitlines()[0].strip() if body_md else ""
+    if first_line.lower() != f"# {title}".lower():
+        markdown_text = f"# {title}\n\n{body_md}".strip()
+    else:
+        markdown_text = body_md
+
+    headings = [
+        line.lstrip("# ").strip()
+        for line in markdown_text.splitlines()
+        if line.strip().startswith("#")
+    ]
+    article_id = extract_article_id_from_url(canonical_url) or extract_article_id_from_url(source_url)
+
+    return ExtractedArticle(
+        title=title,
+        canonical_url=canonical_url,
+        article_id=article_id,
+        lastmod=detected_lastmod,
+        markdown_text=markdown_text,
+        cleaned_text=clean_text(markdown_text),
+        headings=headings,
+        metadata={
+            "parser": "article_markdown",
+            "article_url": source_url,
+            "canonical_url": canonical_url,
+            "article_id": article_id,
+            "article_title": title,
+            "lastmod": detected_lastmod,
+            "structured_markdown": True,
+        },
+    )
 
 
 def _parse_html_bytes(data: bytes, title_fallback: str) -> tuple[str, list[ParsedPage]]:

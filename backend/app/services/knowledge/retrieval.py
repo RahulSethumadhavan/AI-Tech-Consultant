@@ -35,6 +35,8 @@ class RetrievedEvidence:
     rrf_score: float = 0.0
     vector_rank: Optional[int] = None
     keyword_rank: Optional[int] = None
+    section_heading: Optional[str] = None
+    lastmod: Optional[str] = None
     metadata_json: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -76,6 +78,8 @@ def reciprocal_rank_fusion(
                 char_end=item.char_end,
                 vector_score=item.vector_score,
                 keyword_score=item.keyword_score,
+                section_heading=item.section_heading,
+                lastmod=item.lastmod,
                 metadata_json=dict(item.metadata_json),
             )
             fused[item.chunk_id] = entry
@@ -102,6 +106,8 @@ def reciprocal_rank_fusion(
                 char_end=item.char_end,
                 vector_score=item.vector_score,
                 keyword_score=item.keyword_score,
+                section_heading=item.section_heading,
+                lastmod=item.lastmod,
                 metadata_json=dict(item.metadata_json),
             )
             fused[item.chunk_id] = entry
@@ -123,6 +129,34 @@ def reciprocal_rank_fusion(
     return ordered[:top_k]
 
 
+def _apply_metadata_boost(query: str, results: list[RetrievedEvidence], top_k: int) -> list[RetrievedEvidence]:
+    """Boost chunks whose article title or section heading matches key query terms."""
+    terms = [tok for tok in (query or "").lower().replace("-", " ").split() if len(tok) >= 3]
+    if not terms or not results:
+        return results[:top_k]
+
+    unique_terms = set(terms)
+    for item in results:
+        haystack = f"{item.source_title or ''} {item.section_heading or ''}".lower()
+        if not haystack.strip():
+            continue
+        matches = sum(1 for t in unique_terms if t in haystack)
+        if matches > 0:
+            item.rrf_score += min(0.012, (matches / max(len(unique_terms), 1)) * 0.01)
+
+    ordered = sorted(
+        results,
+        key=lambda ev: (
+            ev.rrf_score,
+            ev.vector_score if ev.vector_score is not None else -1.0,
+            ev.keyword_score if ev.keyword_score is not None else -1.0,
+            -ev.chunk_index,
+        ),
+        reverse=True,
+    )
+    return ordered[:top_k]
+
+
 def _row_to_evidence(row: Any, *, vector_score: Optional[float] = None, keyword_score: Optional[float] = None) -> RetrievedEvidence:
     """Map SQLAlchemy tuple row into RetrievedEvidence."""
     chunk: DocumentChunk = row[0]
@@ -131,6 +165,7 @@ def _row_to_evidence(row: Any, *, vector_score: Optional[float] = None, keyword_
     source_type = row[3]
     source_url = row[4]
     collection_id = row[5]
+    meta = dict(chunk.metadata_json or {})
     return RetrievedEvidence(
         chunk_id=chunk.id,
         source_id=chunk.source_id,
@@ -146,7 +181,9 @@ def _row_to_evidence(row: Any, *, vector_score: Optional[float] = None, keyword_
         char_end=chunk.char_end,
         vector_score=float(vector_score) if vector_score is not None else None,
         keyword_score=float(keyword_score) if keyword_score is not None else None,
-        metadata_json=dict(chunk.metadata_json or {}),
+        section_heading=meta.get("section_heading"),
+        lastmod=meta.get("lastmod"),
+        metadata_json=meta,
     )
 
 
@@ -157,6 +194,7 @@ async def retrieve_evidence(
     collection_id: uuid.UUID | None = None,
     top_k: int = 6,
     *,
+    organization_id: uuid.UUID | None = None,
     embedder: Optional[LocalEmbedder] = None,
     rrf_k: int = 60,
     candidate_limit: Optional[int] = None,
@@ -188,12 +226,15 @@ async def retrieve_evidence(
         )
         .join(Source, DocumentChunk.source_id == Source.id)
         .outerjoin(DocumentPage, DocumentChunk.page_id == DocumentPage.id)
+        .where(Source.is_active.is_(True))
         .where(DocumentChunk.embedding.is_not(None))
     )
     if source_ids is not None:
         vec_stmt = vec_stmt.where(DocumentChunk.source_id.in_(source_ids))
     if collection_id is not None:
         vec_stmt = vec_stmt.where(Source.collection_id == collection_id)
+    if organization_id is not None:
+        vec_stmt = vec_stmt.where(Source.organization_id == organization_id)
 
     vec_stmt = vec_stmt.order_by(cosine_dist.asc()).limit(fetch_limit)
 
@@ -218,6 +259,7 @@ async def retrieve_evidence(
         )
         .join(Source, DocumentChunk.source_id == Source.id)
         .outerjoin(DocumentPage, DocumentChunk.page_id == DocumentPage.id)
+        .where(Source.is_active.is_(True))
         .where(DocumentChunk.search_tsv.is_not(None))
         .where(DocumentChunk.search_tsv.op("@@")(tsq))
     )
@@ -225,6 +267,8 @@ async def retrieve_evidence(
         kw_stmt = kw_stmt.where(DocumentChunk.source_id.in_(source_ids))
     if collection_id is not None:
         kw_stmt = kw_stmt.where(Source.collection_id == collection_id)
+    if organization_id is not None:
+        kw_stmt = kw_stmt.where(Source.organization_id == organization_id)
 
     kw_stmt = kw_stmt.order_by(ts_rank.desc()).limit(fetch_limit)
 
@@ -236,4 +280,5 @@ async def retrieve_evidence(
     except Exception as exc:
         logger.warning("Full-text keyword search skipped due to query error: %s", exc)
 
-    return reciprocal_rank_fusion(vector_hits, keyword_hits, k=rrf_k, top_k=top_k)
+    merged = reciprocal_rank_fusion(vector_hits, keyword_hits, k=rrf_k, top_k=max(top_k * 2, top_k))
+    return _apply_metadata_boost(cleaned_query, merged, top_k)

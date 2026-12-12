@@ -28,6 +28,12 @@ class Collection(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=True,
         index=True,
     )
+    organization_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
     is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     owner: Mapped[Optional["User"]] = relationship(back_populates="collections")

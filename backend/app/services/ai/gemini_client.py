@@ -77,6 +77,46 @@ class GeminiClient:
             self._sdk_client = genai.Client(api_key=self._api_key)
         return self._sdk_client
 
+    async def _call_generate_content(
+        self,
+        client: Any,
+        *,
+        model: str,
+        contents: Any,
+        config: Any,
+        timeout: float,
+    ) -> Any:
+        """Invoke sync SDK in a thread for real clients (faster IPv4/DNS64) or aio for injected mocks."""
+        aio_mod = getattr(getattr(client, "aio", None), "models", None)
+        sync_mod = getattr(client, "models", None)
+        if aio_mod is not None and self._sdk_client is not None:
+            return await asyncio.wait_for(
+                aio_mod.generate_content(
+                    model=model,
+                    contents=contents,
+                    config=config,
+                ),
+                timeout=timeout,
+            )
+        if sync_mod is not None and hasattr(sync_mod, "generate_content"):
+            return await asyncio.wait_for(
+                asyncio.to_thread(
+                    sync_mod.generate_content,
+                    model=model,
+                    contents=contents,
+                    config=config,
+                ),
+                timeout=timeout,
+            )
+        return await asyncio.wait_for(
+            client.aio.models.generate_content(
+                model=model,
+                contents=contents,
+                config=config,
+            ),
+            timeout=timeout,
+        )
+
     async def generate_text(
         self,
         *,
@@ -100,12 +140,11 @@ class GeminiClient:
                 max_output_tokens=max_tokens,
                 system_instruction=system_prompt,
             )
-            response = await asyncio.wait_for(
-                client.aio.models.generate_content(
-                    model=target_model,
-                    contents=prompt,
-                    config=config,
-                ),
+            response = await self._call_generate_content(
+                client,
+                model=target_model,
+                contents=prompt,
+                config=config,
                 timeout=timeout,
             )
         except Exception as exc:
@@ -153,12 +192,11 @@ class GeminiClient:
                 system_instruction=effective_system,
                 response_mime_type="application/json",
             )
-            response = await asyncio.wait_for(
-                client.aio.models.generate_content(
-                    model=target_model,
-                    contents=prompt,
-                    config=config,
-                ),
+            response = await self._call_generate_content(
+                client,
+                model=target_model,
+                contents=prompt,
+                config=config,
                 timeout=timeout,
             )
         except Exception as exc:
@@ -203,12 +241,11 @@ class GeminiClient:
                 max_output_tokens=max_tokens,
                 system_instruction=system_prompt,
             )
-            response = await asyncio.wait_for(
-                client.aio.models.generate_content(
-                    model=target_model,
-                    contents=[prompt, image_part],
-                    config=config,
-                ),
+            response = await self._call_generate_content(
+                client,
+                model=target_model,
+                contents=[prompt, image_part],
+                config=config,
                 timeout=timeout,
             )
         except Exception as exc:
@@ -238,8 +275,8 @@ class GeminiClient:
             text, _, used_model = await self.generate_text(
                 prompt="Reply with OK.",
                 temperature=0.0,
-                max_tokens=8,
-                timeout_seconds=timeout_seconds,
+                max_tokens=256,
+                timeout_seconds=max(timeout_seconds, 12.0),
             )
             return {
                 "provider": self.provider_name.value,

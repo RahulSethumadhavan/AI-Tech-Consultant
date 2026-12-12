@@ -206,8 +206,12 @@ class InMemoryAsyncDB:
         if "FROM email_records" in sql:
             rows = list(self.store[EmailRecord])
             if uuids:
-                rows = [r for r in rows if r.id in uuids]
-            elif "email_records.status =" in sql and strs:
+                rows = [
+                    r
+                    for r in rows
+                    if r.id in uuids or getattr(r, "organization_id", None) in uuids
+                ]
+            if "email_records.status =" in sql and strs:
                 rows = [r for r in rows if r.status == strs[0]]
             rows.sort(key=lambda r: r.created_at, reverse=True)
             return _FakeResult(rows)
@@ -231,7 +235,11 @@ class InMemoryAsyncDB:
         if "FROM projects" in sql:
             rows = list(self.store[Project])
             if uuids:
-                rows = [p for p in rows if p.id in uuids]
+                rows = [
+                    p
+                    for p in rows
+                    if p.id in uuids or getattr(p, "organization_id", None) in uuids
+                ]
             rows.sort(key=lambda p: p.updated_at, reverse=True)
             return _FakeResult(rows)
 

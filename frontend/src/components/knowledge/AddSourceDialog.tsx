@@ -24,7 +24,7 @@ export interface AddSourceDialogProps {
   onOpenChange: (open: boolean) => void;
   collections: CollectionItem[];
   onCreateCollection: (name: string) => Promise<CollectionItem | null>;
-  onSourceAdded: (source: KnowledgeSource) => void;
+  onSourceAdded: (sources: KnowledgeSource | KnowledgeSource[]) => void;
 }
 
 export function AddSourceDialog({
@@ -167,8 +167,8 @@ export function AddSourceDialog({
         max_pages: values.maxPages,
         include_sitemap: true,
       });
-      if (res.sources[0]) {
-        onSourceAdded(res.sources[0]);
+      if (res.sources.length > 0) {
+        onSourceAdded(res.sources);
       }
       toast({
         title: "URL crawl completed",

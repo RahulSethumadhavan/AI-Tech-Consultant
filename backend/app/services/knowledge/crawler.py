@@ -7,7 +7,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional
-from urllib.parse import urljoin, urlparse, urlunparse
+from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
 from urllib.robotparser import RobotFileParser
 
 from html.parser import HTMLParser as StdlibHTMLParser
@@ -52,12 +52,39 @@ def validate_crawl_url(url: str, *, resolve_dns: bool = True) -> str:
 
 
 def normalize_url(url: str) -> str:
-    """Normalize a URL by stripping fragments and lowercasing scheme/host."""
+    """Normalize a URL by stripping fragments, tracking query params, and lowercasing scheme/host."""
     parsed = urlparse(url.strip())
     scheme = parsed.scheme.lower()
     netloc = parsed.netloc.lower()
     path = parsed.path or "/"
-    return urlunparse((scheme, netloc, path, parsed.params, parsed.query, ""))
+    if len(path) > 1 and path.endswith("/"):
+        path = path.rstrip("/")
+    query_items = [
+        (k, v)
+        for k, v in parse_qsl(parsed.query, keep_blank_values=False)
+        if not k.lower().startswith(("utm_", "fbclid", "gclid"))
+    ]
+    query = urlencode(query_items) if query_items else ""
+    return urlunparse((scheme, netloc, path, parsed.params, query, ""))
+
+
+def extract_article_id_from_url(url: str) -> Optional[str]:
+    """Extract canonical article identifier from a support article URL (e.g., Freshdesk ID)."""
+    path = urlparse(url).path
+    parts = [p for p in path.split("/") if p]
+    if "articles" in parts:
+        idx = parts.index("articles")
+        if idx + 1 < len(parts):
+            slug = parts[idx + 1]
+            prefix = slug.split("-", 1)[0]
+            return prefix if prefix.isdigit() else slug
+    return None
+
+
+def is_support_article_url(url: str) -> bool:
+    """Return True when URL points to an individual support documentation article."""
+    lowered = urlparse(url).path.lower()
+    return "/articles/" in lowered
 
 
 def _origin_key(url: str) -> tuple[str, str]:
@@ -137,18 +164,41 @@ def _extract_title_and_links(html: str, base_url: str) -> tuple[Optional[str], l
     return title, discovered
 
 
-def parse_sitemap_xml(xml_text: str) -> tuple[list[str], list[str]]:
-    """Parse an XML sitemap or sitemap index into (page_urls, child_sitemap_urls)."""
-    page_urls: list[str] = []
+@dataclass
+class SitemapEntry:
+    """Single URL entry parsed from an XML sitemap with optional lastmod."""
+
+    loc: str
+    lastmod: Optional[str] = None
+
+
+@dataclass
+class SitemapDiscoveryResult:
+    """Result of probing or parsing an XML sitemap / sitemapindex."""
+
+    sitemap_url: str
+    reachable: bool
+    robots_allowed: bool
+    xml_valid: bool
+    entries: list[SitemapEntry] = field(default_factory=list)
+    article_entries: list[SitemapEntry] = field(default_factory=list)
+    nested_sitemaps: list[str] = field(default_factory=list)
+    error: Optional[str] = None
+    status_code: Optional[int] = None
+
+
+def parse_sitemap_entries(xml_text: str) -> tuple[list[SitemapEntry], list[str], bool]:
+    """Parse an XML sitemap or sitemap index into (entries, child_sitemap_urls, xml_valid)."""
+    entries: list[SitemapEntry] = []
     sitemap_urls: list[str] = []
 
     if not xml_text or not xml_text.strip():
-        return page_urls, sitemap_urls
+        return entries, sitemap_urls, False
 
     try:
         root = ET.fromstring(xml_text.strip())
     except ET.ParseError:
-        return page_urls, sitemap_urls
+        return entries, sitemap_urls, False
 
     def _local_name(tag: str) -> str:
         return tag.rsplit("}", 1)[-1].lower()
@@ -160,14 +210,30 @@ def parse_sitemap_xml(xml_text: str) -> tuple[list[str], list[str]]:
                 for sub in child:
                     if _local_name(sub.tag) == "loc" and sub.text:
                         sitemap_urls.append(sub.text.strip())
-    elif root_tag == "urlset":
+        return entries, sitemap_urls, True
+
+    if root_tag == "urlset":
         for child in root:
             if _local_name(child.tag) == "url":
+                loc_val: Optional[str] = None
+                lastmod_val: Optional[str] = None
                 for sub in child:
-                    if _local_name(sub.tag) == "loc" and sub.text:
-                        page_urls.append(sub.text.strip())
+                    tag_name = _local_name(sub.tag)
+                    if tag_name == "loc" and sub.text:
+                        loc_val = sub.text.strip()
+                    elif tag_name == "lastmod" and sub.text:
+                        lastmod_val = sub.text.strip()
+                if loc_val:
+                    entries.append(SitemapEntry(loc=loc_val, lastmod=lastmod_val))
+        return entries, sitemap_urls, True
 
-    return page_urls, sitemap_urls
+    return entries, sitemap_urls, False
+
+
+def parse_sitemap_xml(xml_text: str) -> tuple[list[str], list[str]]:
+    """Parse an XML sitemap or sitemap index into (page_urls, child_sitemap_urls)."""
+    entries, sitemap_urls, _ = parse_sitemap_entries(xml_text)
+    return [entry.loc for entry in entries], sitemap_urls
 
 
 def _extract_sitemaps_from_robots(robots_text: str, base_url: str) -> list[str]:
@@ -285,6 +351,10 @@ class WebCrawler:
                         timeout=self.timeout_seconds,
                     )
                     if resp.status_code in _RETRYABLE_STATUS_CODES:
+                        if resp.status_code == 429:
+                            retry_after = resp.headers.get("retry-after")
+                            if retry_after and retry_after.strip().isdigit():
+                                await asyncio.sleep(min(float(retry_after.strip()), 5.0))
                         raise _RetryableHTTPStatusError(resp.status_code, target_url)
                     return resp
             raise AssertionError("Unreachable retry exit")  # pragma: no cover
@@ -363,6 +433,198 @@ class WebCrawler:
                     queue.append(child)
 
         return discovered
+
+    async def discover_sitemap_entries(
+        self,
+        sitemap_url: str,
+        *,
+        max_sitemaps: int = 25,
+    ) -> SitemapDiscoveryResult:
+        """Fetch and recursively parse a sitemap or sitemapindex, preserving lastmod and robots status."""
+        validated_sm = validate_crawl_url(sitemap_url, resolve_dns=self.resolve_dns)
+        seed_norm = normalize_url(validated_sm)
+        owns_client = self._external_client is None
+        client = self._external_client or httpx.AsyncClient(follow_redirects=False)
+
+        try:
+            robots_allowed = True
+            if self.respect_robots:
+                rp, _ = await self._get_robots_policy(client, seed_norm)
+                if rp is not None and not rp.can_fetch(self.user_agent, seed_norm):
+                    robots_allowed = False
+
+            deduped: dict[str, SitemapEntry] = {}
+            visited_sitemaps: set[str] = set()
+            nested_sitemaps: list[str] = []
+            queue: deque[str] = deque([seed_norm])
+            xml_valid_any = False
+            last_status: Optional[int] = None
+            last_error: Optional[str] = None
+
+            while queue and len(visited_sitemaps) < max_sitemaps:
+                sm_url = normalize_url(queue.popleft())
+                if sm_url in visited_sitemaps:
+                    continue
+                visited_sitemaps.add(sm_url)
+
+                try:
+                    resp, _, _ = await self._fetch_with_ssrf_redirects(client, sm_url)
+                    last_status = resp.status_code
+                except Exception as exc:
+                    last_error = str(exc)
+                    continue
+
+                if resp.status_code >= 400:
+                    last_error = f"HTTP {resp.status_code} fetching {sm_url}"
+                    continue
+
+                entries, child_sitemaps, xml_valid = parse_sitemap_entries(resp.text)
+                if xml_valid:
+                    xml_valid_any = True
+                elif not last_error:
+                    last_error = f"Invalid XML sitemap document at {sm_url}"
+
+                for child in child_sitemaps:
+                    child_norm = normalize_url(urljoin(sm_url, child))
+                    if child_norm not in visited_sitemaps:
+                        nested_sitemaps.append(child_norm)
+                        queue.append(child_norm)
+
+                for entry in entries:
+                    abs_loc = normalize_url(urljoin(sm_url, entry.loc))
+                    parsed_loc = urlparse(abs_loc)
+                    if parsed_loc.scheme not in {"http", "https"} or not parsed_loc.netloc:
+                        continue
+                    if abs_loc not in deduped:
+                        deduped[abs_loc] = SitemapEntry(loc=abs_loc, lastmod=entry.lastmod)
+
+            all_entries = list(deduped.values())
+            article_entries = [e for e in all_entries if is_support_article_url(e.loc)]
+            return SitemapDiscoveryResult(
+                sitemap_url=seed_norm,
+                reachable=(last_status is not None and last_status < 400),
+                robots_allowed=robots_allowed,
+                xml_valid=xml_valid_any,
+                entries=all_entries,
+                article_entries=article_entries,
+                nested_sitemaps=nested_sitemaps,
+                error=last_error if not xml_valid_any else None,
+                status_code=last_status,
+            )
+        finally:
+            if owns_client:
+                await client.aclose()
+
+    async def fetch_article_batch(
+        self,
+        urls: list[str],
+        *,
+        known_etags: Optional[dict[str, str]] = None,
+    ) -> tuple[list[CrawledDocument], list[str], list[FailedCrawlItem]]:
+        """Fetch an explicit list of article URLs with semaphore concurrency, robots, and retries."""
+        etag_map = dict(known_etags or {})
+        semaphore = asyncio.Semaphore(self.concurrency)
+        docs: list[CrawledDocument] = []
+        skipped: list[str] = []
+        failed: list[FailedCrawlItem] = []
+
+        owns_client = self._external_client is None
+        client = self._external_client or httpx.AsyncClient(follow_redirects=False)
+
+        async def _fetch_one(raw_url: str) -> None:
+            target_url = normalize_url(raw_url)
+            async with semaphore:
+                try:
+                    validate_crawl_url(target_url, resolve_dns=self.resolve_dns)
+                except SSRFBlockedError as exc:
+                    failed.append(FailedCrawlItem(url=target_url, error=exc.message, attempts=1))
+                    return
+
+                if self.respect_robots:
+                    rp, _ = await self._get_robots_policy(client, target_url)
+                    if rp is not None and not rp.can_fetch(self.user_agent, target_url):
+                        skipped.append(target_url)
+                        return
+
+                extra_headers: dict[str, str] = {}
+                if target_url in etag_map:
+                    extra_headers["If-None-Match"] = etag_map[target_url]
+
+                attempts = 1
+                try:
+                    resp, final_url, attempts = await self._fetch_with_ssrf_redirects(
+                        client,
+                        target_url,
+                        extra_headers=extra_headers or None,
+                    )
+                except SSRFBlockedError as exc:
+                    failed.append(FailedCrawlItem(url=target_url, error=exc.message, attempts=attempts))
+                    return
+                except _RetryableHTTPStatusError as exc:
+                    failed.append(
+                        FailedCrawlItem(
+                            url=target_url,
+                            error=str(exc),
+                            status_code=exc.status_code,
+                            attempts=self.max_retries + 1,
+                        )
+                    )
+                    return
+                except Exception as exc:
+                    failed.append(
+                        FailedCrawlItem(
+                            url=target_url,
+                            error=str(exc),
+                            attempts=self.max_retries + 1,
+                        )
+                    )
+                    return
+
+                if resp.status_code == 304:
+                    skipped.append(target_url)
+                    return
+                if resp.status_code >= 400:
+                    failed.append(
+                        FailedCrawlItem(
+                            url=target_url,
+                            error=f"HTTP {resp.status_code}",
+                            status_code=resp.status_code,
+                            attempts=attempts,
+                        )
+                    )
+                    return
+
+                raw_bytes = resp.content or b""
+                content_type = (
+                    resp.headers.get("content-type", "text/html").split(";", 1)[0].strip().lower()
+                )
+                is_html = "html" in content_type or resp.text.lstrip().startswith("<")
+                html_str = resp.text if is_html else None
+                title = _extract_title_and_links(html_str, final_url)[0] if html_str else None
+                docs.append(
+                    CrawledDocument(
+                        url=target_url,
+                        final_url=final_url,
+                        title=title,
+                        content_type=content_type,
+                        raw_bytes=raw_bytes,
+                        text=resp.text if raw_bytes else "",
+                        html=html_str,
+                        sha256=hashlib.sha256(raw_bytes).hexdigest(),
+                        depth=0,
+                        status_code=resp.status_code,
+                        etag=resp.headers.get("etag"),
+                        last_modified=resp.headers.get("last-modified"),
+                    )
+                )
+
+        try:
+            await asyncio.gather(*[_fetch_one(u) for u in urls])
+        finally:
+            if owns_client:
+                await client.aclose()
+
+        return docs, skipped, failed
 
     async def crawl(
         self,

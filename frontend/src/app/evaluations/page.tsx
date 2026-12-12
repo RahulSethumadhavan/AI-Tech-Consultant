@@ -42,7 +42,7 @@ export default function EvaluationsPage() {
   const [runDialogOpen, setRunDialogOpen] = React.useState(false);
   const [runName, setRunName] = React.useState("Offline CSV Evaluation Suite");
   const [datasetName, setDatasetName] = React.useState<
-    "all" | "knowledge_qa" | "email_classification" | "meeting_scope"
+    "all" | "knowledge_qa" | "brilliant_directories_qa" | "email_classification" | "meeting_scope"
   >("all");
   const [evalMode, setEvalMode] = React.useState<"offline" | "live">("offline");
   const [running, setRunning] = React.useState(false);
@@ -254,7 +254,11 @@ export default function EvaluationsPage() {
               setDatasetName(e.target.value as typeof datasetName)
             }
             options={[
-              { label: "All datasets (32 cases)", value: "all" },
+              { label: "All core datasets (32 cases)", value: "all" },
+              {
+                label: "Brilliant Directories Support QA (24 cases)",
+                value: "brilliant_directories_qa",
+              },
               { label: "Knowledge QA (knowledge_qa.csv)", value: "knowledge_qa" },
               {
                 label: "Email Classification (email_classification.csv)",

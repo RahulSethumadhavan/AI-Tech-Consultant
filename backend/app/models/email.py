@@ -23,7 +23,14 @@ class EmailRecord(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=True,
         index=True,
     )
-    external_message_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    organization_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    intake_source: Mapped[str] = mapped_column(String(32), nullable=False, default="manual", index=True)
+    external_message_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True, index=True)
     sender_email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     sender_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     recipient_email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)

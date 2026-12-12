@@ -1,7 +1,8 @@
 """Meeting-to-Scope API router: transcript ingestion, feasibility, PERT, baseline lock, diff, and export."""
 
+import secrets
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Query, Request, Response
@@ -12,8 +13,9 @@ from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
 from app.core.errors import NotFoundError, ValidationError
-from app.core.security import get_optional_user, sanitize_filename
-from app.models.scope import Project, ScopeChange, ScopeVersion
+from app.core.security import get_current_organization, get_optional_user, sanitize_filename
+from app.models.organization import Organization
+from app.models.scope import Project, ScopeChange, ScopeShareLink, ScopeVersion
 from app.models.user import User
 from app.schemas.workflows import (
     EstimateRead,
@@ -22,6 +24,8 @@ from app.schemas.workflows import (
     ProjectRead,
     RequirementRead,
     ScopeChangeRead,
+    ScopeShareLinkCreate,
+    ScopeShareLinkRead,
     ScopeVersionRead,
 )
 from app.services.scope.agent import (
@@ -82,6 +86,7 @@ async def ingest_meeting(
     request: Request,
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(get_optional_user),
+    current_org: Organization = Depends(get_current_organization),
     service: ScopeAgentService = Depends(_get_scope_service),
 ) -> dict[str, Any]:
     """Ingest a meeting transcript (JSON or multipart .txt/.md/.docx/.pdf) and produce a ScopeVersion."""
@@ -136,6 +141,7 @@ async def ingest_meeting(
         hourly_rate=hourly_rate,
         source_file_path=source_file_path,
         user_id=current_user.id if current_user else None,
+        organization_id=current_org.id,
     )
 
     return {
@@ -158,10 +164,12 @@ async def list_projects(
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
     _current_user: Optional[User] = Depends(get_optional_user),
+    current_org: Organization = Depends(get_current_organization),
 ) -> dict[str, Any]:
     """List consulting projects with requirement and scope version counts."""
     stmt = (
         select(Project)
+        .where(Project.organization_id == current_org.id)
         .options(
             selectinload(Project.requirements),
             selectinload(Project.scope_versions),
@@ -193,10 +201,12 @@ async def list_projects(
 async def get_current_scope_workspace(
     db: AsyncSession = Depends(get_db),
     _current_user: Optional[User] = Depends(get_optional_user),
+    current_org: Organization = Depends(get_current_organization),
 ) -> dict[str, Any]:
     """Return the latest active project workspace formatted for the frontend Scope view."""
     stmt = (
         select(Project)
+        .where(Project.organization_id == current_org.id)
         .options(
             selectinload(Project.meetings),
             selectinload(Project.requirements),
@@ -329,6 +339,7 @@ async def get_current_scope_workspace(
         ),
         "baselineLocked": bool(latest_version.is_locked) if latest_version else False,
         "baselineVersion": latest_version.label if latest_version else "v1.0-draft",
+        "baselineVersionId": str(latest_version.id) if latest_version else None,
         "transcriptSegments": transcript_segments,
         "requirements": ui_requirements,
         "estimateItems": ui_estimate_items,
@@ -342,11 +353,12 @@ async def get_project_detail(
     project_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     _current_user: Optional[User] = Depends(get_optional_user),
+    current_org: Organization = Depends(get_current_organization),
 ) -> dict[str, Any]:
     """Return full project scope details, meetings, requirements, estimates, versions, and diffs."""
     stmt = (
         select(Project)
-        .where(Project.id == project_id)
+        .where(Project.id == project_id, Project.organization_id == current_org.id)
         .options(
             selectinload(Project.meetings),
             selectinload(Project.requirements),
@@ -509,3 +521,225 @@ async def export_scope_version(
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         headers={"Content-Disposition": f'attachment; filename="{safe_slug}.docx"'},
     )
+
+
+# --- Live Proposal Sharing (Task 3) ---
+
+
+@router.post("/projects/{project_id}/versions/{version_id}/share")
+async def create_scope_share_link(
+    project_id: uuid.UUID,
+    version_id: uuid.UUID,
+    payload: Optional[ScopeShareLinkCreate] = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_user),
+    current_org: Organization = Depends(get_current_organization),
+) -> dict[str, Any]:
+    """Create a read-only shareable link for a LOCKED ScopeVersion baseline."""
+    proj = (
+        await db.execute(
+            select(Project).where(
+                Project.id == project_id, Project.organization_id == current_org.id
+            )
+        )
+    ).scalar_one_or_none()
+    if proj is None:
+        raise NotFoundError(f"Project '{project_id}' not found")
+
+    version = (
+        await db.execute(
+            select(ScopeVersion).where(
+                ScopeVersion.id == version_id,
+                ScopeVersion.project_id == project_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if version is None:
+        raise NotFoundError(f"Scope version '{version_id}' not found")
+
+    if not version.is_locked:
+        raise ValidationError(
+            "Only locked scope baselines can be shared with clients. Lock the baseline first."
+        )
+
+    req = payload or ScopeShareLinkCreate()
+    expires_at = (
+        datetime.now(timezone.utc) + timedelta(days=req.expires_in_days)
+        if req.expires_in_days
+        else None
+    )
+    share = ScopeShareLink(
+        project_id=project_id,
+        scope_version_id=version_id,
+        organization_id=current_org.id,
+        token=secrets.token_urlsafe(32),
+        created_by=current_user.id if current_user else None,
+        expires_at=expires_at,
+        is_revoked=False,
+        view_count=0,
+    )
+    db.add(share)
+    await db.commit()
+    await db.refresh(share)
+    return {
+        "share": ScopeShareLinkRead.model_validate(share).model_dump(mode="json"),
+        "share_path": f"/share/{share.token}",
+        "version_label": version.label,
+    }
+
+
+@router.get("/projects/{project_id}/shares")
+async def list_scope_share_links(
+    project_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    _current_user: Optional[User] = Depends(get_optional_user),
+    current_org: Organization = Depends(get_current_organization),
+) -> dict[str, Any]:
+    """List shareable links created for a project's locked scope baselines."""
+    proj = (
+        await db.execute(
+            select(Project).where(
+                Project.id == project_id, Project.organization_id == current_org.id
+            )
+        )
+    ).scalar_one_or_none()
+    if proj is None:
+        raise NotFoundError(f"Project '{project_id}' not found")
+
+    links = (
+        await db.execute(
+            select(ScopeShareLink)
+            .where(ScopeShareLink.project_id == project_id)
+            .order_by(ScopeShareLink.created_at.desc())
+        )
+    ).scalars().all()
+    return {
+        "items": [
+            {
+                **ScopeShareLinkRead.model_validate(link).model_dump(mode="json"),
+                "share_path": f"/share/{link.token}",
+            }
+            for link in links
+        ]
+    }
+
+
+@router.delete("/projects/{project_id}/shares/{share_id}")
+async def revoke_scope_share_link(
+    project_id: uuid.UUID,
+    share_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    _current_user: Optional[User] = Depends(get_optional_user),
+    current_org: Organization = Depends(get_current_organization),
+) -> dict[str, Any]:
+    """Revoke an active shareable proposal link."""
+    link = (
+        await db.execute(
+            select(ScopeShareLink).where(
+                ScopeShareLink.id == share_id,
+                ScopeShareLink.project_id == project_id,
+                ScopeShareLink.organization_id == current_org.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if link is None:
+        raise NotFoundError(f"Share link '{share_id}' not found")
+
+    link.is_revoked = True
+    await db.commit()
+    return {"revoked": True, "id": str(share_id)}
+
+
+@router.get("/shared/{token}")
+async def get_shared_proposal(
+    token: str,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Public read-only endpoint returning a locked scope baseline for client review."""
+    link = (
+        await db.execute(select(ScopeShareLink).where(ScopeShareLink.token == token))
+    ).scalar_one_or_none()
+    if link is None or link.is_revoked:
+        raise NotFoundError("Shared proposal link is invalid or has been revoked")
+
+    now = datetime.now(timezone.utc)
+    if link.expires_at is not None:
+        exp = link.expires_at
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        if exp < now:
+            raise NotFoundError("Shared proposal link has expired")
+
+    version = (
+        await db.execute(
+            select(ScopeVersion).where(ScopeVersion.id == link.scope_version_id)
+        )
+    ).scalar_one_or_none()
+    project = (
+        await db.execute(select(Project).where(Project.id == link.project_id))
+    ).scalar_one_or_none()
+    if version is None or project is None or not version.is_locked:
+        raise NotFoundError("Locked scope baseline is no longer available")
+
+    link.view_count = int(link.view_count or 0) + 1
+    link.last_viewed_at = now
+    await db.commit()
+
+    snapshot = dict(version.snapshot_json or {})
+    category_labels = {
+        "confirmed": "Confirmed",
+        "ai_interpretation": "AI Interpretation",
+        "assumption": "Assumption",
+        "missing_info": "Missing Info",
+    }
+    feasibility_labels = {
+        "existing_config": "Feasible",
+        "existing_with_limitations": "Partial",
+        "custom_development": "Risk",
+        "requires_clarification": "Partial",
+    }
+
+    req_source = list(snapshot.get("requirements") or [])
+    ui_requirements = [
+        {
+            "id": str(req.get("id") or req.get("code") or idx),
+            "code": req.get("code", f"REQ-{idx:03d}"),
+            "title": req.get("title", ""),
+            "classification": category_labels.get(
+                str(req.get("category", "")).lower(), "AI Interpretation"
+            ),
+            "priority": str(req.get("priority", "must")).capitalize(),
+            "feasibility": feasibility_labels.get(
+                str(req.get("feasibility_status", "")).lower(), "Partial"
+            ),
+            "feasibilityNote": req.get("feasibility_notes") or "",
+        }
+        for idx, req in enumerate(req_source, start=1)
+    ]
+
+    est_snapshot = snapshot.get("estimate") or {}
+    breakdown = list(est_snapshot.get("breakdown") or [])
+    default_rate = float(est_snapshot.get("hourly_rate") or 175.0)
+    ui_estimate_items = [
+        {
+            "workstream": item.get("workstream", "Workstream"),
+            "optimisticHours": float(item.get("optimistic_hours", 0.0)),
+            "mostLikelyHours": float(item.get("likely_hours", 0.0)),
+            "pessimisticHours": float(item.get("pessimistic_hours", 0.0)),
+            "expectedHours": float(item.get("expected_hours", 0.0)),
+            "hourlyRate": float(item.get("hourly_rate") or default_rate),
+        }
+        for item in breakdown
+    ]
+
+    return {
+        "projectName": project.name,
+        "clientName": project.client_name or "",
+        "versionLabel": version.label,
+        "lockedAt": version.locked_at.isoformat() if version.locked_at else None,
+        "requirements": ui_requirements,
+        "estimateItems": ui_estimate_items,
+        "proposalMarkdown": version.proposal_markdown or "",
+        "viewCount": link.view_count,
+        "expiresAt": link.expires_at.isoformat() if link.expires_at else None,
+    }

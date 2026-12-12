@@ -208,6 +208,8 @@ def _evidence_to_dict(item: Any, index: int) -> dict[str, Any]:
         "chunk_id": str(getter("chunk_id")) if getter("chunk_id") is not None else None,
         "source_id": str(getter("source_id")) if getter("source_id") is not None else None,
         "source_title": getter("source_title") or getter("title") or "Knowledge Source",
+        "source_url": getter("source_url"),
+        "section_heading": getter("section_heading"),
         "page_id": str(getter("page_id")) if getter("page_id") is not None else None,
         "page_number": getter("page_number"),
         "quoted_text": str(text)[:600],
@@ -286,7 +288,12 @@ class ScopeAgentService:
         self.retriever = retriever
 
     async def _retrieve_evidence(
-        self, db: AsyncSession, query: str, *, top_k: int = 4
+        self,
+        db: AsyncSession,
+        query: str,
+        *,
+        top_k: int = 4,
+        organization_id: Optional[uuid.UUID] = None,
     ) -> list[dict[str, Any]]:
         fn = self.retriever or retrieve_evidence
         if fn is None:
@@ -299,9 +306,17 @@ class ScopeAgentService:
                 return []
 
         try:
-            raw_results = await fn(db=db, query=query, top_k=top_k)
+            if organization_id is not None:
+                raw_results = await fn(
+                    db=db, query=query, top_k=top_k, organization_id=organization_id
+                )
+            else:
+                raw_results = await fn(db=db, query=query, top_k=top_k)
         except TypeError:
-            raw_results = await fn(db, query)
+            try:
+                raw_results = await fn(db=db, query=query, top_k=top_k)
+            except TypeError:
+                raw_results = await fn(db, query)
         return [_evidence_to_dict(item, idx) for idx, item in enumerate(raw_results or [], start=1)]
 
     async def _analyze_transcript(
@@ -369,6 +384,7 @@ class ScopeAgentService:
         requirements: list[ExtractedRequirementItem],
         *,
         user_id: Optional[uuid.UUID] = None,
+        organization_id: Optional[uuid.UUID] = None,
     ) -> list[dict[str, Any]]:
         """Assess KB feasibility for each requirement, never treating missing search results as unsupported."""
         if not requirements:
@@ -377,14 +393,16 @@ class ScopeAgentService:
         evidence_by_code: dict[str, list[dict[str, Any]]] = {}
         for req in requirements:
             query = f"{req.title} {req.description}"
-            evidence_by_code[req.code] = await self._retrieve_evidence(db, query, top_k=4)
+            evidence_by_code[req.code] = await self._retrieve_evidence(
+                db, query, top_k=4, organization_id=organization_id
+            )
 
         req_lines = []
         for req in requirements:
             ev_list = evidence_by_code[req.code]
             ev_summary = (
                 "; ".join(
-                    f"[{e['citation_number']}] {e['source_title']}: {e['quoted_text'][:220]}"
+                    f"[{e['citation_number']}] {e['source_title']} ({e.get('source_url') or 'N/A'}): {e['quoted_text'][:220]}"
                     for e in ev_list
                 )
                 if ev_list
@@ -636,6 +654,7 @@ class ScopeAgentService:
         hourly_rate: Optional[float] = None,
         source_file_path: Optional[str] = None,
         user_id: Optional[uuid.UUID] = None,
+        organization_id: Optional[uuid.UUID] = None,
     ) -> dict[str, Any]:
         """Create/attach Project & Meeting, extract structured scope, assess KB feasibility, and build ScopeVersion."""
         cleaned_transcript = transcript_text.strip()
@@ -643,13 +662,17 @@ class ScopeAgentService:
             raise ValidationError("Meeting transcript must not be empty")
 
         if project_id is not None:
-            proj_res = await db.execute(select(Project).where(Project.id == project_id))
+            stmt = select(Project).where(Project.id == project_id)
+            if organization_id is not None:
+                stmt = stmt.where(Project.organization_id == organization_id)
+            proj_res = await db.execute(stmt)
             project = proj_res.scalar_one_or_none()
             if project is None:
                 raise NotFoundError(f"Project '{project_id}' not found")
         else:
             project = Project(
                 owner_id=user_id,
+                organization_id=organization_id,
                 name=(project_name or title).strip()[:255],
                 client_name=client_name.strip()[:255] if client_name else None,
                 status="discovery",
@@ -677,7 +700,10 @@ class ScopeAgentService:
         await db.flush()
 
         enriched_reqs = await self._assess_feasibility(
-            db, analysis.requirements, user_id=user_id
+            db,
+            analysis.requirements,
+            user_id=user_id,
+            organization_id=project.organization_id,
         )
 
         req_rows: list[Requirement] = []

@@ -14,21 +14,25 @@ import {
   Square,
   Trash2,
   X,
+  RefreshCw,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button, Tooltip } from "@/components/ui";
-import type { KnowledgeSource, SourceFileType, UsageTelemetry } from "@/lib/types";
+import type { KnowledgeSource, SitemapSourceItem, SourceFileType, UsageTelemetry } from "@/lib/types";
 
 export interface SourcesPanelProps {
   sources: KnowledgeSource[];
+  sitemaps?: SitemapSourceItem[];
   selectedIds: string[];
   activeViewerSourceId: string | null;
   usage: UsageTelemetry;
   onToggleSelect: (id: string) => void;
-  onSelectAllToggle: () => void;
+  onSelectAllToggle: (visibleIds: string[]) => void;
   onOpenSourceViewer: (sourceId: string) => void;
   onRequestDeleteSource: (source: KnowledgeSource) => void;
+  onRequestBulkDelete: (sourceIds: string[]) => void;
   onOpenAddSource: () => void;
+  onOpenSitemapManager: () => void;
 }
 
 function FileTypeIcon({ type }: { type: SourceFileType }) {
@@ -49,6 +53,7 @@ function FileTypeIcon({ type }: { type: SourceFileType }) {
 
 export function SourcesPanel({
   sources,
+  sitemaps = [],
   selectedIds,
   activeViewerSourceId,
   usage,
@@ -56,22 +61,36 @@ export function SourcesPanel({
   onSelectAllToggle,
   onOpenSourceViewer,
   onRequestDeleteSource,
+  onRequestBulkDelete,
   onOpenAddSource,
+  onOpenSitemapManager,
 }: SourcesPanelProps) {
   const [searchOpen, setSearchOpen] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState("");
   const [filterOpen, setFilterOpen] = React.useState(false);
   const [typeFilter, setTypeFilter] = React.useState<string>("all");
+  const [sidebarTab, setSidebarTab] = React.useState<"all" | "recent">("all");
+
+  const sortedSources = React.useMemo(() => {
+    return [...sources].sort((a, b) => {
+      const ta = Date.parse(a.updatedAt) || 0;
+      const tb = Date.parse(b.updatedAt) || 0;
+      return tb - ta;
+    });
+  }, [sources]);
+
+  const recentSources = React.useMemo(() => sortedSources.slice(0, 15), [sortedSources]);
 
   const filteredSources = React.useMemo(() => {
-    return sources.filter((src) => {
+    const base = sidebarTab === "recent" ? recentSources : sortedSources;
+    return base.filter((src) => {
       const matchesText =
         src.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
         src.collectionName.toLowerCase().includes(searchQuery.toLowerCase());
       const matchesType = typeFilter === "all" || src.fileType === typeFilter;
       return matchesText && matchesType;
     });
-  }, [sources, searchQuery, typeFilter]);
+  }, [sidebarTab, recentSources, sortedSources, searchQuery, typeFilter]);
 
   const allSelected =
     filteredSources.length > 0 && filteredSources.every((s) => selectedIds.includes(s.id));
@@ -174,11 +193,70 @@ export function SourcesPanel({
         </div>
       )}
 
-      {/* Select / Deselect All Toggle */}
-      <div className="flex items-center justify-between border-b border-[#E2E8F0] px-3 py-2 text-xs">
+      {/* All / Recent Tabs */}
+      <div className="flex items-center gap-1 border-b border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5">
         <button
           type="button"
-          onClick={onSelectAllToggle}
+          onClick={() => setSidebarTab("all")}
+          className={cn(
+            "flex-1 rounded px-2 py-1 text-[11px] font-medium cursor-pointer transition-colors",
+            sidebarTab === "all"
+              ? "bg-[#FFFFFF] text-[#0F172A] shadow-xs border border-[#E2E8F0]"
+              : "text-[#64748B] hover:text-[#0F172A]"
+          )}
+        >
+          All ({sources.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setSidebarTab("recent")}
+          className={cn(
+            "flex-1 rounded px-2 py-1 text-[11px] font-medium cursor-pointer transition-colors",
+            sidebarTab === "recent"
+              ? "bg-[#FFFFFF] text-[#0F172A] shadow-xs border border-[#E2E8F0]"
+              : "text-[#64748B] hover:text-[#0F172A]"
+          )}
+        >
+          Recent ({recentSources.length})
+        </button>
+      </div>
+
+      {/* Managed Sitemaps Quick Card */}
+      <div className="border-b border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2.5 space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Globe className="h-3.5 w-3.5 shrink-0 text-[#2563EB]" strokeWidth={1.5} />
+            <span className="truncate text-[11px] font-semibold text-[#0F172A]">
+              {sitemaps[0]?.name ?? "Brilliant Directories Support"}
+            </span>
+          </div>
+          <Button variant="outline" size="xs" onClick={onOpenSitemapManager}>
+            <RefreshCw className="h-3 w-3" strokeWidth={1.5} />
+            <span>Manage</span>
+          </Button>
+        </div>
+
+        {sitemaps.length > 0 ? (
+          <div className="flex items-center justify-between font-mono text-[10px] text-[#64748B]">
+            <span>
+              {sitemaps[0].ingestedCount}/{sitemaps[0].totalUrlsDiscovered} indexed
+            </span>
+            <span>
+              {sitemaps[0].totalChunks} chunks · {sitemaps[0].lastSyncStatus}
+            </span>
+          </div>
+        ) : (
+          <p className="text-[11px] text-[#64748B]">
+            Connect sitemap XML feed to index support docs.
+          </p>
+        )}
+      </div>
+
+      {/* Select / Deselect All & Bulk Delete Bar */}
+      <div className="flex items-center justify-between gap-2 border-b border-[#E2E8F0] px-3 py-2 text-xs">
+        <button
+          type="button"
+          onClick={() => onSelectAllToggle(filteredSources.map((s) => s.id))}
           disabled={filteredSources.length === 0}
           className="inline-flex items-center gap-1.5 font-medium text-[#475569] hover:text-[#0F172A] disabled:opacity-50 cursor-pointer"
         >
@@ -189,9 +267,24 @@ export function SourcesPanel({
           )}
           <span>{allSelected ? "Deselect all" : "Select all"}</span>
         </button>
-        <span className="font-mono text-[11px] text-[#64748B] tabular-nums">
-          {selectedIds.length} active
-        </span>
+
+        <div className="flex items-center gap-1.5">
+          <span className="font-mono text-[11px] text-[#64748B] tabular-nums">
+            {selectedIds.length} active
+          </span>
+          {selectedIds.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onRequestBulkDelete(selectedIds)}
+              className="inline-flex items-center gap-1 rounded border border-[#FECACA] bg-[#FEF2F2] px-1.5 py-0.5 text-[11px] font-medium text-[#DC2626] hover:bg-[#FEE2E2] cursor-pointer transition-colors"
+              aria-label={`Delete ${selectedIds.length} selected sources`}
+              title={`Delete ${selectedIds.length} selected sources`}
+            >
+              <Trash2 className="h-3 w-3" strokeWidth={1.5} />
+              <span>Delete ({selectedIds.length})</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Scrollable Source List */}

@@ -19,6 +19,8 @@ import {
   Sparkles,
   ExternalLink,
   Save,
+  Webhook,
+  Copy,
 } from "lucide-react";
 import { OfflineError, apiClient } from "@/lib/api";
 import { DEMO_EMAILS } from "@/lib/mock-data";
@@ -88,6 +90,7 @@ export default function EmailAssistantPage() {
   const [feedbackOpen, setFeedbackOpen] = React.useState(false);
   const [feedbackText, setFeedbackText] = React.useState("");
   const [feedbackRating, setFeedbackRating] = React.useState(5);
+  const [webhookOpen, setWebhookOpen] = React.useState(false);
   const [previewCitation, setPreviewCitation] = React.useState<CitationItem | null>(null);
 
   React.useEffect(() => {
@@ -463,6 +466,10 @@ export default function EmailAssistantPage() {
               <h2 className="text-sm font-semibold text-[#0F172A]">Client queue</h2>
             </div>
             <div className="flex items-center gap-1.5">
+              <Button variant="outline" size="xs" onClick={() => setWebhookOpen(true)} title="Inbound webhook setup">
+                <Webhook className="h-3.5 w-3.5" strokeWidth={1.5} />
+                <span>Webhook</span>
+              </Button>
               <label className="inline-flex h-7 items-center gap-1 rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2 text-xs font-medium text-[#0F172A] hover:bg-[#F1F5F9] cursor-pointer">
                 <Upload className="h-3.5 w-3.5 text-[#64748B]" strokeWidth={1.5} />
                 <span>.eml/.txt</span>
@@ -701,13 +708,26 @@ export default function EmailAssistantPage() {
                               Citation [{previewCitation.index}] — {previewCitation.sourceTitle}{" "}
                               (Page {previewCitation.pageNumber})
                             </span>
-                            <Link
-                              href="/knowledge"
-                              className="inline-flex items-center gap-1 text-[11px] font-medium text-[#2563EB] hover:text-[#1D4ED8]"
-                            >
-                              <span>Open Knowledge Brain</span>
-                              <ExternalLink className="h-3 w-3" strokeWidth={1.5} />
-                            </Link>
+                            <div className="flex items-center gap-3">
+                              {previewCitation.sourceUrl && (
+                                <a
+                                  href={previewCitation.sourceUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#2563EB] hover:text-[#1D4ED8]"
+                                >
+                                  <span>Official Article</span>
+                                  <ExternalLink className="h-3 w-3" strokeWidth={1.5} />
+                                </a>
+                              )}
+                              <Link
+                                href="/knowledge"
+                                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#2563EB] hover:text-[#1D4ED8]"
+                              >
+                                <span>Open Knowledge Brain</span>
+                                <ExternalLink className="h-3 w-3" strokeWidth={1.5} />
+                              </Link>
+                            </div>
                           </div>
                           <p className="text-[#475569] leading-relaxed">
                             &ldquo;{previewCitation.excerpt}&rdquo;
@@ -927,6 +947,58 @@ export default function EmailAssistantPage() {
               onClick={() => void handleSaveFeedback()}
             >
               Save feedback
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
+      {/* Automated Inbound Email Webhook Dialog */}
+      <Dialog
+        open={webhookOpen}
+        onOpenChange={setWebhookOpen}
+        title="Automated Inbound Email Webhook"
+        description="Connect Postmark Inbound, SendGrid Inbound Parse, or any webhook to route client emails straight into this queue. Human approval is always required before sending."
+        maxWidthClass="max-w-lg"
+      >
+        <div className="space-y-4 text-xs text-[#0F172A]">
+          <div>
+            <p className="font-medium text-[#64748B] mb-1">Webhook Endpoint URL</p>
+            <div className="flex items-center gap-2 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 font-mono text-[11px]">
+              <span className="truncate flex-1">{`${apiClient.baseUrl}/emails/webhooks/inbound`}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() => {
+                  void navigator.clipboard.writeText(`${apiClient.baseUrl}/emails/webhooks/inbound`);
+                  toast({ title: "Webhook URL copied", variant: "success" });
+                }}
+              >
+                <Copy className="h-3 w-3" />
+                <span>Copy</span>
+              </Button>
+            </div>
+          </div>
+          <div className="space-y-1.5 rounded-md border border-[#E2E8F0] bg-[#FFFFFF] p-3">
+            <p className="font-semibold text-[#0F172A]">Supported Providers &amp; Workspace Routing</p>
+            <ul className="list-disc pl-4 space-y-1 text-[#64748B]">
+              <li>
+                <strong>Postmark:</strong> Point Inbound Webhook URL to <code className="font-mono text-[#0F172A]">?provider=postmark</code> (JSON).
+              </li>
+              <li>
+                <strong>SendGrid Inbound Parse:</strong> Point Parse Webhook URL directly (multipart form).
+              </li>
+              <li>
+                <strong>Workspace Routing:</strong> Append <code className="font-mono text-[#0F172A]">?workspace=&lt;slug&gt;</code> or route to a workspace&apos;s dedicated inbound email address.
+              </li>
+              <li>
+                <strong>Security:</strong> Send <code className="font-mono text-[#0F172A]">X-Webhook-Token: &lt;INBOUND_EMAIL_WEBHOOK_SECRET&gt;</code> in production.
+              </li>
+            </ul>
+          </div>
+          <div className="flex justify-end">
+            <Button variant="primary" size="sm" onClick={() => setWebhookOpen(false)}>
+              Done
             </Button>
           </div>
         </div>

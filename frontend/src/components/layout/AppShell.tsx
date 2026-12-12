@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -20,9 +20,11 @@ import {
   KeyRound,
   ChevronRight,
   MoreVertical,
+  Building2,
+  Plus,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { apiClient } from "@/lib/api";
+import { apiClient, getStoredOrganizationId, setStoredOrganizationId } from "@/lib/api";
 import { useAuth } from "@/components/providers/AppProviders";
 import { Badge, Button, Dialog, Input, useToast } from "@/components/ui";
 
@@ -49,19 +51,98 @@ type LoginFormValues = z.infer<typeof loginSchema>;
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { toast } = useToast();
   const { user, isAuthenticated, login, devLogin, logout } = useAuth();
 
   const [authDialogOpen, setAuthDialogOpen] = React.useState(false);
   const [alertsOpen, setAlertsOpen] = React.useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = React.useState(false);
+  const [wsMenuOpen, setWsMenuOpen] = React.useState(false);
+  const [newWsDialogOpen, setNewWsDialogOpen] = React.useState(false);
+  const [newWsName, setNewWsName] = React.useState("");
+  const [newWsInboundEmail, setNewWsInboundEmail] = React.useState("");
+  const [creatingWs, setCreatingWs] = React.useState(false);
+  const [activeOrgId, setActiveOrgId] = React.useState<string | null>(() =>
+    getStoredOrganizationId()
+  );
 
   const moreMenuRef = React.useRef<HTMLDivElement | null>(null);
   const alertsRef = React.useRef<HTMLDivElement | null>(null);
+  const wsMenuRef = React.useRef<HTMLDivElement | null>(null);
+
+  const isPublicShareRoute = pathname?.startsWith("/share/") ?? false;
+
+  const { data: workspacesResult } = useQuery({
+    queryKey: ["workspaces-list"],
+    queryFn: () => apiClient.getWorkspaces(),
+    enabled: !isPublicShareRoute,
+  });
+
+  const workspaces = workspacesResult?.data ?? [];
+  const activeWorkspace =
+    workspaces.find((w) => w.id === activeOrgId) ??
+    workspaces.find((w) => w.is_default) ??
+    workspaces[0] ??
+    null;
+
+  React.useEffect(() => {
+    if (activeWorkspace && activeOrgId !== activeWorkspace.id) {
+      setActiveOrgId(activeWorkspace.id);
+      setStoredOrganizationId(activeWorkspace.id);
+    }
+  }, [activeWorkspace, activeOrgId]);
+
+  const switchWorkspace = (orgId: string) => {
+    setActiveOrgId(orgId);
+    setStoredOrganizationId(orgId);
+    setWsMenuOpen(false);
+    void queryClient.invalidateQueries();
+    const target = workspaces.find((w) => w.id === orgId);
+    if (target) {
+      toast({
+        title: "Workspace switched",
+        description: `Active client workspace: ${target.name}`,
+        variant: "success",
+      });
+    }
+  };
+
+  const handleCreateWorkspace = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newWsName.trim()) return;
+    setCreatingWs(true);
+    try {
+      const created = await apiClient.createWorkspace({
+        name: newWsName.trim(),
+        inbound_email_address: newWsInboundEmail.trim() || undefined,
+      });
+      setNewWsDialogOpen(false);
+      setNewWsName("");
+      setNewWsInboundEmail("");
+      setActiveOrgId(created.id);
+      setStoredOrganizationId(created.id);
+      await queryClient.invalidateQueries();
+      toast({
+        title: "Client workspace created",
+        description: `Switched to ${created.name}`,
+        variant: "success",
+      });
+    } catch (err) {
+      toast({
+        title: "Failed to create workspace",
+        description: err instanceof Error ? err.message : "Could not create workspace",
+        variant: "error",
+      });
+    } finally {
+      setCreatingWs(false);
+    }
+  };
 
   const { data: emailsResult } = useQuery({
     queryKey: ["emails-summary"],
     queryFn: () => apiClient.getEmails(),
+    enabled: !isPublicShareRoute,
   });
 
   const pendingReviews =
@@ -143,6 +224,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   };
 
+  if (isPublicShareRoute) {
+    return <>{children}</>;
+  }
+
   const isKnowledgeRoute = pathname === "/knowledge";
 
   return (
@@ -200,8 +285,68 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        {/* Right Corner: Alerts, Auth, Three-Dots (Evaluations & Settings) */}
+        {/* Right Corner: Workspace Switcher, Alerts, Auth, Three-Dots (Evaluations & Settings) */}
         <div className="flex items-center gap-2 shrink-0">
+          {/* Multi-Tenant Workspace Switcher */}
+          <div className="relative" ref={wsMenuRef}>
+            <button
+              type="button"
+              onClick={() => {
+                setWsMenuOpen((o) => !o);
+                setAlertsOpen(false);
+                setMoreMenuOpen(false);
+              }}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-2.5 text-xs font-medium text-[#141413] transition-editorial hover:bg-[#F3F2EE] cursor-pointer"
+              title="Switch client workspace"
+            >
+              <Building2 className="h-3.5 w-3.5 text-[#5C5B57]" strokeWidth={1.5} />
+              <span className="hidden md:inline max-w-[130px] truncate">
+                {activeWorkspace?.name ?? "Default Workspace"}
+              </span>
+            </button>
+
+            {wsMenuOpen && (
+              <div className="animate-editorial-in absolute right-0 mt-2 w-64 rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] p-1.5 shadow-lg z-40">
+                <div className="px-2.5 py-1.5 text-[11px] font-medium text-[#5C5B57] uppercase tracking-wider">
+                  Client Workspaces
+                </div>
+                <div className="max-h-56 overflow-y-auto space-y-0.5">
+                  {workspaces.map((ws) => (
+                    <button
+                      key={ws.id}
+                      type="button"
+                      onClick={() => switchWorkspace(ws.id)}
+                      className={cn(
+                        "flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition-editorial cursor-pointer",
+                        activeWorkspace?.id === ws.id
+                          ? "bg-[#EFF6FF] text-[#2563EB] font-medium"
+                          : "text-[#141413] hover:bg-[#F3F2EE]"
+                      )}
+                    >
+                      <span className="truncate">{ws.name}</span>
+                      <span className="ml-2 shrink-0 font-mono text-[10px] text-[#5C5B57]">
+                        {ws.slug}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-1 border-t border-[#E5E4DF] pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWsMenuOpen(false);
+                      setNewWsDialogOpen(true);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-[#2563EB] hover:bg-[#EFF6FF] cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    <span>New client workspace</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Escalation / Notification Badge */}
           <div className="relative" ref={alertsRef}>
             <button
@@ -428,6 +573,44 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </form>
         )}
+      </Dialog>
+
+      {/* New Client Workspace Dialog */}
+      <Dialog
+        open={newWsDialogOpen}
+        onOpenChange={setNewWsDialogOpen}
+        title="New client workspace"
+        description="Isolate Knowledge Brain sources, client emails, and scope proposals per client."
+      >
+        <form onSubmit={(e) => void handleCreateWorkspace(e)} className="space-y-4">
+          <Input
+            label="Workspace / Client Name"
+            placeholder="e.g. Acme Corp"
+            value={newWsName}
+            onChange={(e) => setNewWsName(e.target.value)}
+            required
+          />
+          <Input
+            label="Dedicated Inbound Email (optional)"
+            type="email"
+            placeholder="e.g. acme@inbound.yourdomain.com"
+            value={newWsInboundEmail}
+            onChange={(e) => setNewWsInboundEmail(e.target.value)}
+          />
+          <div className="flex justify-end gap-2 pt-2 border-t border-[#E5E4DF]">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setNewWsDialogOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" loading={creatingWs}>
+              Create workspace
+            </Button>
+          </div>
+        </form>
       </Dialog>
     </div>
   );

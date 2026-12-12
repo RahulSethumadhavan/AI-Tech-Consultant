@@ -7,6 +7,7 @@ import { SourcesPanel } from "@/components/knowledge/SourcesPanel";
 import { ChatPanel } from "@/components/knowledge/ChatPanel";
 import { DocumentViewerPanel } from "@/components/knowledge/DocumentViewerPanel";
 import { AddSourceDialog } from "@/components/knowledge/AddSourceDialog";
+import { SitemapManagerDialog } from "@/components/knowledge/SitemapManagerDialog";
 import { Button, ConfirmDialog, EmptyState, ErrorBanner, useToast } from "@/components/ui";
 import { useAuth } from "@/components/providers/AppProviders";
 import { ApiError, OfflineError, apiClient } from "@/lib/api";
@@ -20,6 +21,7 @@ import type {
   EscalationItem,
   IngestionStatusSummary,
   KnowledgeSource,
+  SitemapSourceItem,
 } from "@/lib/types";
 
 function buildGroundedOfflineReply(
@@ -119,6 +121,32 @@ export default function KnowledgeBrainPage() {
   const [isOfflineMode, setIsOfflineMode] = React.useState(false);
   const [authRequired, setAuthRequired] = React.useState(false);
 
+  const sitemapsQuery = useQuery({
+    queryKey: ["knowledge-sitemaps", isAuthenticated],
+    queryFn: async () => {
+      try {
+        return await apiClient.getSitemaps();
+      } catch {
+        return { data: [] as SitemapSourceItem[], isOffline: false };
+      }
+    },
+    refetchInterval: (q) => {
+      const list = q.state.data?.data ?? [];
+      const active = list.some(
+        (s) => s.lastSyncStatus === "running" || s.lastSyncStatus === "queued"
+      );
+      return active ? 3000 : false;
+    },
+  });
+
+  const isSitemapSyncActive = React.useMemo(
+    () =>
+      (sitemapsQuery.data?.data ?? []).some(
+        (s) => s.lastSyncStatus === "running" || s.lastSyncStatus === "queued"
+      ),
+    [sitemapsQuery.data]
+  );
+
   const sourcesQuery = useQuery({
     queryKey: ["knowledge-sources", isAuthenticated],
     queryFn: async () => {
@@ -136,6 +164,7 @@ export default function KnowledgeBrainPage() {
         throw err;
       }
     },
+    refetchInterval: isSitemapSyncActive ? 3000 : false,
   });
 
   const collectionsQuery = useQuery({
@@ -186,6 +215,7 @@ export default function KnowledgeBrainPage() {
         };
       }
     },
+    refetchInterval: isSitemapSyncActive ? 3000 : false,
   });
 
   const [sources, setSources] = React.useState<KnowledgeSource[]>([]);
@@ -207,20 +237,94 @@ export default function KnowledgeBrainPage() {
   const [activeCitation, setActiveCitation] = React.useState<CitationItem | null>(null);
 
   const [addSourceOpen, setAddSourceOpen] = React.useState(false);
+  const [sitemapManagerOpen, setSitemapManagerOpen] = React.useState(false);
   const [deleteTarget, setDeleteTarget] = React.useState<KnowledgeSource | null>(null);
+  const [bulkDeleteIds, setBulkDeleteIds] = React.useState<string[]>([]);
+  const [deleteThreadIds, setDeleteThreadIds] = React.useState<string[]>([]);
   const [deleting, setDeleting] = React.useState(false);
+
+  const offlineViewerInitializedRef = React.useRef(false);
+  const knownSourceIdsRef = React.useRef<Set<string> | null>(null);
+  const autoStartedBdRef = React.useRef(false);
 
   React.useEffect(() => {
     if (!sourcesQuery.data) return;
     const list = sourcesQuery.data.data;
     setSources(list);
-    setSelectedSourceIds(list.map((s) => s.id));
-    if (sourcesQuery.data.isOffline && list.length > 0 && !viewerSourceId) {
+    setSelectedSourceIds((prev) => {
+      if (knownSourceIdsRef.current === null) {
+        knownSourceIdsRef.current = new Set(list.map((s) => s.id));
+        return list.map((s) => s.id);
+      }
+      const prevKnown = knownSourceIdsRef.current;
+      const newIds = list.filter((s) => !prevKnown.has(s.id)).map((s) => s.id);
+      knownSourceIdsRef.current = new Set(list.map((s) => s.id));
+      const existingSet = new Set(list.map((s) => s.id));
+      const kept = prev.filter((id) => existingSet.has(id));
+      return Array.from(new Set([...newIds, ...kept]));
+    });
+    if (sourcesQuery.data.isOffline && list.length > 0 && !offlineViewerInitializedRef.current) {
+      offlineViewerInitializedRef.current = true;
       setViewerSourceId(list[0].id);
       setViewerPages(list[0].pages);
       setViewerOpen(true);
     }
-  }, [sourcesQuery.data, viewerSourceId]);
+  }, [sourcesQuery.data]);
+
+  const ensureBrilliantDirectoriesIngestion = React.useCallback(async () => {
+    if (autoStartedBdRef.current || isOfflineMode || authRequired) return;
+    if (!sitemapsQuery.data || sitemapsQuery.data.isOffline) return;
+
+    const list = sitemapsQuery.data.data;
+    const primary = list[0];
+
+    // Only auto-start if no sitemap exists yet, or if the primary sitemap is idle with 0 ingested articles
+    const shouldCreateAndStart = list.length === 0;
+    const shouldStartExisting =
+      Boolean(primary) &&
+      !primary.isPaused &&
+      primary.lastSyncStatus === "idle" &&
+      primary.ingestedCount === 0;
+
+    if (!shouldCreateAndStart && !shouldStartExisting) {
+      autoStartedBdRef.current = true;
+      return;
+    }
+
+    autoStartedBdRef.current = true;
+    try {
+      const targetSitemap = shouldCreateAndStart
+        ? await apiClient.createSitemap({
+            name: "Brilliant Directories Support",
+            sitemap_url: "https://support.brilliantdirectories.com/support/sitemap.xml",
+            articles_only: true,
+            max_concurrency: 5,
+          })
+        : primary;
+
+      await apiClient.triggerSitemapSync(targetSitemap.id, "ingest", {
+        max_articles: 50,
+        run_in_background: true,
+      });
+
+      await queryClient.invalidateQueries({ queryKey: ["knowledge-sitemaps"] });
+      await queryClient.invalidateQueries({ queryKey: ["knowledge-sources"] });
+      await queryClient.invalidateQueries({ queryKey: ["knowledge-ingestion-status"] });
+
+      toast({
+        title: "Brilliant Directories ingestion started",
+        description: "Indexing Brilliant Directories Support docs in the background.",
+        variant: "info",
+      });
+    } catch {
+      // Allow manual retry via Manage Sitemaps if auto-start fails
+    }
+  }, [isOfflineMode, authRequired, sitemapsQuery.data, queryClient, toast]);
+
+  React.useEffect(() => {
+    if (!sitemapsQuery.data || sitemapsQuery.data.isOffline || authRequired) return;
+    void ensureBrilliantDirectoriesIngestion();
+  }, [sitemapsQuery.data, authRequired, ensureBrilliantDirectoriesIngestion]);
 
   React.useEffect(() => {
     if (collectionsQuery.data) setCollections(collectionsQuery.data.data);
@@ -230,14 +334,27 @@ export default function KnowledgeBrainPage() {
     if (!conversationsQuery.data) return;
     if (conversationsQuery.data.isOffline) {
       setThreads(DEMO_CHAT_THREADS);
-      if (!activeThreadId && DEMO_CHAT_THREADS[0]) {
-        setActiveThreadId(DEMO_CHAT_THREADS[0].id);
-        setActiveCitation(DEMO_CHAT_THREADS[0].messages[1]?.citations?.[0] ?? null);
-      }
+      setActiveThreadId((prev) => {
+        if (!prev && DEMO_CHAT_THREADS[0]) {
+          setActiveCitation(DEMO_CHAT_THREADS[0].messages[1]?.citations?.[0] ?? null);
+          return DEMO_CHAT_THREADS[0].id;
+        }
+        return prev;
+      });
     } else {
-      setThreads(conversationsQuery.data.data);
+      const incoming = conversationsQuery.data.data;
+      setThreads((prev) => {
+        const msgById = new Map(prev.map((t) => [t.id, t.messages]));
+        const incomingIds = new Set(incoming.map((t) => t.id));
+        const merged = incoming.map((t) => ({
+          ...t,
+          messages: t.messages.length > 0 ? t.messages : (msgById.get(t.id) ?? []),
+        }));
+        const extra = prev.filter((t) => !incomingIds.has(t.id) && t.messages.length > 0);
+        return [...extra, ...merged];
+      });
     }
-  }, [conversationsQuery.data, activeThreadId]);
+  }, [conversationsQuery.data]);
 
   const activeThread = React.useMemo(
     () => threads.find((t) => t.id === activeThreadId) ?? null,
@@ -265,10 +382,16 @@ export default function KnowledgeBrainPage() {
     );
   };
 
-  const handleSelectAllToggle = () => {
-    setSelectedSourceIds((prev) =>
-      prev.length === sources.length ? [] : sources.map((s) => s.id)
-    );
+  const handleSelectAllToggle = (visibleIds: string[]) => {
+    if (visibleIds.length === 0) return;
+    setSelectedSourceIds((prev) => {
+      const allVisibleSelected = visibleIds.every((id) => prev.includes(id));
+      if (allVisibleSelected) {
+        const visSet = new Set(visibleIds);
+        return prev.filter((id) => !visSet.has(id));
+      }
+      return Array.from(new Set([...prev, ...visibleIds]));
+    });
   };
 
   const handleOpenSourceViewer = (sourceId: string) => {
@@ -495,16 +618,31 @@ export default function KnowledgeBrainPage() {
     }
   };
 
-  const handleSourceAdded = (newSource: KnowledgeSource) => {
-    setSources((prev) => [newSource, ...prev.filter((s) => s.id !== newSource.id)]);
-    setSelectedSourceIds((prev) =>
-      prev.includes(newSource.id) ? prev : [newSource.id, ...prev]
-    );
-    handleOpenSourceViewer(newSource.id);
-    void ingestionQuery.refetch();
+  const handleSourceAdded = (added: KnowledgeSource | KnowledgeSource[]) => {
+    const addedList = Array.isArray(added) ? added : [added];
+    if (addedList.length === 0) return;
+
+    const addedIds = addedList.map((s) => s.id);
+    const addedIdSet = new Set(addedIds);
+    if (knownSourceIdsRef.current) {
+      addedIds.forEach((id) => knownSourceIdsRef.current?.add(id));
+    }
+
+    setSources((prev) => [...addedList, ...prev.filter((s) => !addedIdSet.has(s.id))]);
+    setSelectedSourceIds((prev) => Array.from(new Set([...addedIds, ...prev])));
+    handleOpenSourceViewer(addedList[0].id);
+
+    void queryClient.invalidateQueries({ queryKey: ["knowledge-sources"] });
+    void queryClient.invalidateQueries({ queryKey: ["knowledge-ingestion-status"] });
+    void queryClient.invalidateQueries({ queryKey: ["knowledge-collections"] });
+    void ensureBrilliantDirectoriesIngestion();
+
     toast({
-      title: "Source indexed",
-      description: `${newSource.title} added to Knowledge Brain scope.`,
+      title: addedList.length === 1 ? "Source indexed" : `${addedList.length} sources indexed`,
+      description:
+        addedList.length === 1
+          ? `${addedList[0].title} added to Knowledge Brain scope.`
+          : `Added ${addedList.length} sources to Knowledge Brain scope.`,
       variant: "success",
     });
   };
@@ -522,6 +660,7 @@ export default function KnowledgeBrainPage() {
         setViewerOpen(false);
         setViewerSourceId(null);
       }
+      void queryClient.invalidateQueries({ queryKey: ["knowledge-sitemaps"] });
       toast({ title: "Source deleted", description: deleteTarget.title, variant: "info" });
     } catch (err) {
       if (err instanceof OfflineError) {
@@ -536,6 +675,75 @@ export default function KnowledgeBrainPage() {
     } finally {
       setDeleting(false);
       setDeleteTarget(null);
+    }
+  };
+
+  const handleConfirmBulkDeleteSources = async () => {
+    if (bulkDeleteIds.length === 0) return;
+    setDeleting(true);
+    const idSet = new Set(bulkDeleteIds);
+    try {
+      if (!isOfflineMode) {
+        await apiClient.bulkDeleteSources(bulkDeleteIds);
+      }
+      setSources((prev) => prev.filter((s) => !idSet.has(s.id)));
+      setSelectedSourceIds((prev) => prev.filter((id) => !idSet.has(id)));
+      if (viewerSourceId && idSet.has(viewerSourceId)) {
+        setViewerOpen(false);
+        setViewerSourceId(null);
+      }
+      void queryClient.invalidateQueries({ queryKey: ["knowledge-sitemaps"] });
+      void queryClient.invalidateQueries({ queryKey: ["knowledge-sources"] });
+      toast({
+        title: "Selected sources deleted",
+        description: `Removed ${bulkDeleteIds.length} knowledge sources.`,
+        variant: "info",
+      });
+    } catch (err) {
+      if (err instanceof OfflineError) {
+        setSources((prev) => prev.filter((s) => !idSet.has(s.id)));
+        setSelectedSourceIds((prev) => prev.filter((id) => !idSet.has(id)));
+      } else {
+        toast({
+          title: "Bulk delete failed",
+          description: err instanceof Error ? err.message : "Unable to delete selected sources",
+          variant: "error",
+        });
+      }
+    } finally {
+      setDeleting(false);
+      setBulkDeleteIds([]);
+    }
+  };
+
+  const handleConfirmDeleteThreads = async () => {
+    if (deleteThreadIds.length === 0) return;
+    setDeleting(true);
+    const idSet = new Set(deleteThreadIds);
+    const backendIds = deleteThreadIds.filter((id) => !id.startsWith("temp-"));
+    try {
+      if (!isOfflineMode && backendIds.length > 0) {
+        await apiClient.bulkDeleteConversations(backendIds);
+      }
+      setThreads((prev) => prev.filter((t) => !idSet.has(t.id)));
+      if (activeThreadId && idSet.has(activeThreadId)) {
+        setActiveThreadId(null);
+        setActiveCitation(null);
+      }
+      toast({
+        title: deleteThreadIds.length === 1 ? "Conversation deleted" : "Conversations deleted",
+        description: `Removed ${deleteThreadIds.length} recent chat${deleteThreadIds.length === 1 ? "" : "s"}.`,
+        variant: "info",
+      });
+    } catch (err) {
+      toast({
+        title: "Failed to delete conversations",
+        description: err instanceof Error ? err.message : "Unable to delete conversations",
+        variant: "error",
+      });
+    } finally {
+      setDeleting(false);
+      setDeleteThreadIds([]);
     }
   };
 
@@ -606,6 +814,7 @@ export default function KnowledgeBrainPage() {
         {!sourcesCollapsed && (
           <SourcesPanel
             sources={sources}
+            sitemaps={sitemapsQuery.data?.data ?? []}
             selectedIds={selectedSourceIds}
             activeViewerSourceId={viewerOpen && viewerSource ? viewerSource.id : null}
             usage={{
@@ -622,7 +831,9 @@ export default function KnowledgeBrainPage() {
             onSelectAllToggle={handleSelectAllToggle}
             onOpenSourceViewer={handleOpenSourceViewer}
             onRequestDeleteSource={(src) => setDeleteTarget(src)}
+            onRequestBulkDelete={(ids) => setBulkDeleteIds(ids)}
             onOpenAddSource={() => setAddSourceOpen(true)}
+            onOpenSitemapManager={() => setSitemapManagerOpen(true)}
           />
         )}
 
@@ -646,6 +857,7 @@ export default function KnowledgeBrainPage() {
           onFeedback={(id, v) => void handleFeedback(id, v)}
           onCitationClick={handleCitationClick}
           onResolveEscalation={(id) => void handleResolveEscalation(id)}
+          onRequestDeleteThreads={(ids) => setDeleteThreadIds(ids)}
         />
 
         {/* Right Panel: Collapsible & Resizable Document Viewer */}
@@ -672,6 +884,16 @@ export default function KnowledgeBrainPage() {
         onSourceAdded={handleSourceAdded}
       />
 
+      <SitemapManagerDialog
+        open={sitemapManagerOpen}
+        onOpenChange={setSitemapManagerOpen}
+        collections={collections}
+        onOpenSourceViewer={(sourceId) => void handleOpenSourceViewer(sourceId)}
+        onSyncCompleted={() => {
+          void queryClient.invalidateQueries({ queryKey: ["knowledge-sources"] });
+        }}
+      />
+
       <ConfirmDialog
         open={deleteTarget !== null}
         onOpenChange={(open) => {
@@ -687,6 +909,32 @@ export default function KnowledgeBrainPage() {
         destructive
         loading={deleting}
         onConfirm={() => void handleConfirmDeleteSource()}
+      />
+
+      <ConfirmDialog
+        open={bulkDeleteIds.length > 0}
+        onOpenChange={(open) => {
+          if (!open) setBulkDeleteIds([]);
+        }}
+        title={`Delete ${bulkDeleteIds.length} selected source${bulkDeleteIds.length === 1 ? "" : "s"}?`}
+        description={`Permanently delete ${bulkDeleteIds.length} selected knowledge source${bulkDeleteIds.length === 1 ? "" : "s"} along with their pages, chunks, and vector embeddings?`}
+        confirmLabel={`Delete (${bulkDeleteIds.length})`}
+        destructive
+        loading={deleting}
+        onConfirm={() => void handleConfirmBulkDeleteSources()}
+      />
+
+      <ConfirmDialog
+        open={deleteThreadIds.length > 0}
+        onOpenChange={(open) => {
+          if (!open) setDeleteThreadIds([]);
+        }}
+        title={`Delete ${deleteThreadIds.length} recent conversation${deleteThreadIds.length === 1 ? "" : "s"}?`}
+        description={`Permanently delete ${deleteThreadIds.length} selected conversation${deleteThreadIds.length === 1 ? "" : "s"} and associated message history?`}
+        confirmLabel={`Delete (${deleteThreadIds.length})`}
+        destructive
+        loading={deleting}
+        onConfirm={() => void handleConfirmDeleteThreads()}
       />
     </div>
   );

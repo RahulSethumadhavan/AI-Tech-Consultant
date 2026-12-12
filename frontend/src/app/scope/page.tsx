@@ -14,10 +14,18 @@ import {
   GitCompare,
   MessageSquareText,
   Plus,
+  Share2,
+  Copy,
+  Trash2,
+  ExternalLink,
 } from "lucide-react";
 import { OfflineError, apiClient } from "@/lib/api";
 import { DEMO_SCOPE_WORKSPACE } from "@/lib/mock-data";
-import type { RequirementClassification, ScopeWorkspaceData } from "@/lib/types";
+import type {
+  RequirementClassification,
+  ScopeShareLinkItem,
+  ScopeWorkspaceData,
+} from "@/lib/types";
 import {
   Badge,
   Button,
@@ -80,6 +88,73 @@ export default function MeetingScopePage() {
   >("requirements");
   const [groupFilter, setGroupFilter] = React.useState<"All" | RequirementClassification>("All");
   const [lockConfirmOpen, setLockConfirmOpen] = React.useState(false);
+  const [shareOpen, setShareOpen] = React.useState(false);
+  const [shareLinks, setShareLinks] = React.useState<ScopeShareLinkItem[]>([]);
+  const [shareExpiryDays, setShareExpiryDays] = React.useState<string>("30");
+
+  const activeVersionId = workspace.latestVersionId || workspace.baselineVersionId || "";
+
+  const loadShareLinks = async () => {
+    if (!workspace.projectId || isOffline) return;
+    try {
+      const items = await apiClient.getScopeShareLinks(workspace.projectId);
+      setShareLinks(items);
+    } catch {
+      setShareLinks([]);
+    }
+  };
+
+  const handleOpenShare = async () => {
+    setShareOpen(true);
+    await loadShareLinks();
+  };
+
+  const handleCreateShareLink = async () => {
+    if (!workspace.projectId || !activeVersionId) return;
+    setBusy("share");
+    try {
+      const days = shareExpiryDays ? Number(shareExpiryDays) : null;
+      const res = await apiClient.createScopeShareLink(
+        workspace.projectId,
+        activeVersionId,
+        days && days > 0 ? days : null
+      );
+      setShareLinks((prev) => [res.share, ...prev]);
+      const fullUrl =
+        typeof window !== "undefined" ? `${window.location.origin}${res.share_path}` : res.share_path;
+      void navigator.clipboard.writeText(fullUrl);
+      toast({
+        title: "Shareable link created & copied",
+        description: `Client read-only link for ${res.version_label} is ready.`,
+        variant: "success",
+      });
+    } catch (err) {
+      toast({
+        title: "Could not create share link",
+        description: err instanceof Error ? err.message : "Error creating share link",
+        variant: "error",
+      });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleRevokeShareLink = async (shareId: string) => {
+    if (!workspace.projectId) return;
+    try {
+      await apiClient.revokeScopeShareLink(workspace.projectId, shareId);
+      setShareLinks((prev) =>
+        prev.map((s) => (s.id === shareId ? { ...s, is_revoked: true } : s))
+      );
+      toast({ title: "Share link revoked", variant: "info" });
+    } catch (err) {
+      toast({
+        title: "Revoke failed",
+        description: err instanceof Error ? err.message : "Error",
+        variant: "error",
+      });
+    }
+  };
   const [busy, setBusy] = React.useState<string | null>(null);
 
   // New Meeting Transcript Dialog
@@ -356,6 +431,21 @@ export default function MeetingScopePage() {
               >
                 <Download className="h-3.5 w-3.5" strokeWidth={1.5} />
                 <span>PDF</span>
+              </Button>
+
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!workspace.baselineLocked || isOffline}
+                onClick={() => void handleOpenShare()}
+                title={
+                  workspace.baselineLocked
+                    ? "Create a read-only client link for this locked baseline"
+                    : "Lock the scope baseline first to enable client sharing"
+                }
+              >
+                <Share2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                <span>Share</span>
               </Button>
 
               <Button
@@ -818,6 +908,105 @@ export default function MeetingScopePage() {
         loading={busy === "lock"}
         onConfirm={() => void handleToggleLock()}
       />
+
+      {/* Live Proposal Sharing Dialog */}
+      <Dialog
+        open={shareOpen}
+        onOpenChange={setShareOpen}
+        title="Share Locked Scope Proposal"
+        description={`Generate a read-only link for ${workspace.projectName} (${workspace.baselineVersion}) so clients can review requirements and PERT estimates directly.`}
+        maxWidthClass="max-w-lg"
+      >
+        <div className="space-y-4">
+          <div className="flex items-end gap-2">
+            <div className="flex-1">
+              <label className="block text-xs font-medium text-[#64748B] mb-1">
+                Link Expiration
+              </label>
+              <select
+                value={shareExpiryDays}
+                onChange={(e) => setShareExpiryDays(e.target.value)}
+                className="w-full h-9 rounded-md border border-[#E2E8F0] bg-[#FFFFFF] px-2.5 text-sm text-[#0F172A]"
+              >
+                <option value="7">7 days</option>
+                <option value="30">30 days</option>
+                <option value="90">90 days</option>
+                <option value="">Never expires</option>
+              </select>
+            </div>
+            <Button
+              variant="primary"
+              size="sm"
+              loading={busy === "share"}
+              onClick={() => void handleCreateShareLink()}
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              <span>Generate link</span>
+            </Button>
+          </div>
+
+          <div className="space-y-2 max-h-60 overflow-y-auto">
+            {shareLinks.length === 0 ? (
+              <p className="text-xs text-[#64748B] py-3 text-center border border-dashed border-[#E2E8F0] rounded-md">
+                No share links generated yet.
+              </p>
+            ) : (
+              shareLinks.map((link) => {
+                const fullUrl =
+                  typeof window !== "undefined"
+                    ? `${window.location.origin}${link.share_path}`
+                    : link.share_path;
+                return (
+                  <div
+                    key={link.id}
+                    className="flex items-center justify-between gap-2 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-mono text-[11px] text-[#0F172A]">{fullUrl}</p>
+                      <p className="text-[11px] text-[#64748B] mt-0.5">
+                        {link.is_revoked ? "Revoked" : "Active"} · {link.view_count} views
+                        {link.expires_at
+                          ? ` · Expires ${new Date(link.expires_at).toLocaleDateString()}`
+                          : " · No expiry"}
+                      </p>
+                    </div>
+                    {!link.is_revoked && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(fullUrl);
+                            toast({ title: "Link copied", variant: "success" });
+                          }}
+                        >
+                          <Copy className="h-3 w-3" />
+                        </Button>
+                        <a
+                          href={link.share_path}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex h-7 items-center justify-center rounded border border-[#E2E8F0] bg-[#FFFFFF] px-2 text-[#0F172A] hover:bg-[#F1F5F9]"
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          onClick={() => void handleRevokeShareLink(link.id)}
+                          title="Revoke link"
+                        >
+                          <Trash2 className="h-3 w-3 text-[#DC2626]" />
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </Dialog>
     </div>
   );
 }

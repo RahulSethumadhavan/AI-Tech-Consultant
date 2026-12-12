@@ -27,7 +27,13 @@ router = APIRouter(prefix="/evaluations", tags=["evaluations"])
 
 class EvaluationRunRequest(BaseModel):
     name: Optional[str] = Field(default=None, max_length=255)
-    dataset_name: Literal["all", "knowledge_qa", "email_classification", "meeting_scope"] = "all"
+    dataset_name: Literal[
+        "all",
+        "knowledge_qa",
+        "brilliant_directories_qa",
+        "email_classification",
+        "meeting_scope",
+    ] = "all"
     mode: Literal["offline", "live"] = "offline"
     api_base_url: Optional[str] = None
 

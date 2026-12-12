@@ -9,13 +9,23 @@ from app.models.email import (
     EmailFeedback,
     EmailRecord,
 )
-from app.models.knowledge import DocumentChunk, DocumentPage, IngestionJob, Source
+from app.models.knowledge import (
+    DocumentChunk,
+    DocumentPage,
+    IngestionJob,
+    SitemapArticle,
+    SitemapSource,
+    SitemapSyncRun,
+    Source,
+)
+from app.models.organization import Organization, OrganizationMember
 from app.models.scope import (
     Estimate,
     Meeting,
     Project,
     Requirement,
     ScopeChange,
+    ScopeShareLink,
     ScopeVersion,
 )
 from app.models.telemetry import AIUsageLog, EvaluationRun
@@ -23,11 +33,16 @@ from app.models.user import User
 
 __all__ = [
     "User",
+    "Organization",
+    "OrganizationMember",
     "Collection",
     "Source",
     "DocumentPage",
     "DocumentChunk",
     "IngestionJob",
+    "SitemapSource",
+    "SitemapArticle",
+    "SitemapSyncRun",
     "Conversation",
     "Message",
     "Citation",
@@ -43,6 +58,7 @@ __all__ = [
     "Estimate",
     "ScopeVersion",
     "ScopeChange",
+    "ScopeShareLink",
     "AIUsageLog",
     "EvaluationRun",
 ]

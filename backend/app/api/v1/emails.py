@@ -11,8 +11,9 @@ from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
 from app.core.errors import NotFoundError, ValidationError
-from app.core.security import get_optional_user
+from app.core.security import get_current_organization, get_optional_user
 from app.models.email import EmailRecord
+from app.models.organization import Organization
 from app.models.user import User
 from app.schemas.workflows import (
     EmailApprovalRead,
@@ -25,6 +26,13 @@ from app.schemas.workflows import (
 )
 from app.services.email.assistant import EmailAssistantService, validate_email_draft
 from app.services.email.parser import parse_email_bytes, parse_manual_email
+from app.services.email.webhook import (
+    parse_generic_webhook,
+    parse_postmark_webhook,
+    parse_sendgrid_webhook,
+    resolve_webhook_organization,
+    verify_inbound_webhook_secret,
+)
 
 router = APIRouter(prefix="/emails", tags=["emails"])
 
@@ -86,11 +94,14 @@ async def analyze_email(
     request: Request,
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(get_optional_user),
+    current_org: Organization = Depends(get_current_organization),
     service: EmailAssistantService = Depends(_get_email_service),
 ) -> dict[str, Any]:
     """Analyze a manual JSON email payload or an uploaded .eml/.txt file."""
     content_type = request.headers.get("content-type", "").lower()
+    intake_source = "manual"
     if "multipart/form-data" in content_type:
+        intake_source = "file_upload"
         form = await request.form()
         uploaded = form.get("file")
         if uploaded is None or not hasattr(uploaded, "read"):
@@ -124,6 +135,8 @@ async def analyze_email(
         db,
         parsed,
         user_id=current_user.id if current_user else None,
+        organization_id=current_org.id,
+        intake_source=intake_source,
     )
     return {
         "email": EmailRecordRead.model_validate(result["email"]).model_dump(mode="json"),
@@ -137,14 +150,92 @@ async def analyze_email(
     }
 
 
+@router.post("/webhooks/inbound")
+async def inbound_email_webhook(
+    request: Request,
+    workspace: Optional[str] = Query(default=None),
+    provider: Optional[str] = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    service: EmailAssistantService = Depends(_get_email_service),
+) -> dict[str, Any]:
+    """Automated inbound email webhook (Postmark JSON, SendGrid Inbound Parse, or Generic JSON).
+
+    Emails land directly in /emails with AI classification and KB-grounded draft.
+    Human approval is always required before any reply is sent (auto_send_executed=False).
+    """
+    verify_inbound_webhook_secret(request)
+    content_type = request.headers.get("content-type", "").lower()
+
+    if "multipart/form-data" in content_type or "application/x-www-form-urlencoded" in content_type:
+        form = await request.form()
+        parsed, intake_source = parse_sendgrid_webhook(form)
+    else:
+        try:
+            body_json = await request.json()
+        except Exception as exc:
+            raise ValidationError("Inbound webhook requires valid JSON or multipart form data") from exc
+        if not isinstance(body_json, dict):
+            raise ValidationError("Inbound webhook JSON body must be an object")
+        if (provider or "").lower() == "postmark":
+            parsed, intake_source = parse_postmark_webhook(body_json)
+        else:
+            parsed, intake_source = parse_generic_webhook(body_json)
+
+    workspace_hint = workspace or request.headers.get("X-Workspace-Slug")
+    org = await resolve_webhook_organization(
+        db,
+        workspace_slug=workspace_hint,
+        recipient_email=parsed.recipient_email,
+    )
+
+    if parsed.external_message_id:
+        existing_res = await db.execute(
+            select(EmailRecord).where(
+                EmailRecord.organization_id == org.id,
+                EmailRecord.external_message_id == parsed.external_message_id,
+            )
+        )
+        existing = existing_res.scalar_one_or_none()
+        if existing is not None:
+            return {
+                "ingested": True,
+                "duplicate": True,
+                "organization_id": str(org.id),
+                "email_id": str(existing.id),
+                "auto_send_executed": False,
+            }
+
+    result = await service.analyze_email(
+        db,
+        parsed,
+        user_id=None,
+        organization_id=org.id,
+        intake_source=intake_source,
+    )
+    return {
+        "ingested": True,
+        "duplicate": False,
+        "organization_id": str(org.id),
+        "workspace_slug": org.slug,
+        "intake_source": intake_source,
+        "email": EmailRecordRead.model_validate(result["email"]).model_dump(mode="json"),
+        "classification": EmailClassificationRead.model_validate(result["classification"]).model_dump(
+            mode="json"
+        ),
+        "draft": EmailDraftRead.model_validate(result["draft"]).model_dump(mode="json"),
+        "auto_send_executed": False,
+    }
+
+
 @router.get("/stats")
 async def get_email_stats(
     db: AsyncSession = Depends(get_db),
     _current_user: Optional[User] = Depends(get_optional_user),
+    current_org: Organization = Depends(get_current_organization),
     service: EmailAssistantService = Depends(_get_email_service),
 ) -> dict[str, Any]:
     """Return Email Assistant queue metrics and per-category consecutive approval streaks."""
-    return await service.get_stats(db)
+    return await service.get_stats(db, organization_id=current_org.id)
 
 
 @router.get("")
@@ -155,11 +246,13 @@ async def list_emails(
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
     _current_user: Optional[User] = Depends(get_optional_user),
+    current_org: Organization = Depends(get_current_organization),
     service: EmailAssistantService = Depends(_get_email_service),
 ) -> dict[str, Any]:
     """List processed emails with latest classification, latest draft, and queue stats."""
     stmt = (
         select(EmailRecord)
+        .where(EmailRecord.organization_id == current_org.id)
         .options(
             selectinload(EmailRecord.classifications),
             selectinload(EmailRecord.drafts),
@@ -173,7 +266,7 @@ async def list_emails(
 
     res = await db.execute(stmt)
     records = list(res.scalars().all())
-    stats = await service.get_stats(db)
+    stats = await service.get_stats(db, organization_id=current_org.id)
     return {
         "items": [_serialize_email_summary(rec) for rec in records],
         "stats": stats,
@@ -185,11 +278,12 @@ async def get_email_detail(
     email_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     _current_user: Optional[User] = Depends(get_optional_user),
+    current_org: Organization = Depends(get_current_organization),
 ) -> dict[str, Any]:
     """Return full details for a single email, including drafts, approvals, and feedback."""
     stmt = (
         select(EmailRecord)
-        .where(EmailRecord.id == email_id)
+        .where(EmailRecord.id == email_id, EmailRecord.organization_id == current_org.id)
         .options(
             selectinload(EmailRecord.classifications),
             selectinload(EmailRecord.drafts),

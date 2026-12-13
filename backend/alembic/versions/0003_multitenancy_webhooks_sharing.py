@@ -1,6 +1,6 @@
 """Add multi-tenant organizations, inbound email intake_source, and scope_share_links.
 
-Revision ID: 0003_multitenancy_webhooks_sharing
+Revision ID: 0003_multitenancy_sharing
 Revises: 0002_bd_sitemap
 Create Date: 2026-12-12 14:20:00
 """
@@ -11,7 +11,7 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0003_multitenancy_webhooks_sharing"
+revision: str = "0003_multitenancy_sharing"
 down_revision: Union[str, None] = "0002_bd_sitemap"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None

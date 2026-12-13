@@ -73,5 +73,6 @@ def test_alembic_initial_migration_loads_cleanly() -> None:
     assert {r.revision for r in revisions} == {
         "0001_initial_schema",
         "0002_bd_sitemap",
-        "0003_multitenancy_webhooks_sharing",
+        "0003_multitenancy_sharing",
     }
+    assert all(len(r.revision) <= 32 for r in revisions)

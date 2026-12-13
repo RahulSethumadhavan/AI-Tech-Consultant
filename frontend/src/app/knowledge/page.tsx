@@ -9,7 +9,11 @@ import { DocumentViewerPanel } from "@/components/knowledge/DocumentViewerPanel"
 import { AddSourceDialog } from "@/components/knowledge/AddSourceDialog";
 import { SitemapManagerDialog } from "@/components/knowledge/SitemapManagerDialog";
 import { Button, ConfirmDialog, ErrorBanner, Input, useToast } from "@/components/ui";
-import { useAuth } from "@/components/providers/AppProviders";
+import {
+  DEFAULT_LOGIN_EMAIL,
+  DEFAULT_LOGIN_PASSWORD,
+  useAuth,
+} from "@/components/providers/AppProviders";
 import { ApiError, OfflineError, apiClient } from "@/lib/api";
 import { DEMO_CHAT_THREADS, DEMO_USAGE_TELEMETRY } from "@/lib/mock-data";
 import type {
@@ -117,8 +121,8 @@ export default function KnowledgeBrainPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { isAuthenticated, login, devLogin } = useAuth();
-  const [loginEmail, setLoginEmail] = React.useState("");
-  const [loginPassword, setLoginPassword] = React.useState("");
+  const [loginEmail, setLoginEmail] = React.useState(DEFAULT_LOGIN_EMAIL);
+  const [loginPassword, setLoginPassword] = React.useState(DEFAULT_LOGIN_PASSWORD);
   const [signingIn, setSigningIn] = React.useState(false);
 
   const [isOfflineMode, setIsOfflineMode] = React.useState(false);
@@ -306,7 +310,7 @@ export default function KnowledgeBrainPage() {
         : primary;
 
       await apiClient.triggerSitemapSync(targetSitemap.id, "ingest", {
-        max_articles: 50,
+        max_articles: 10,
         run_in_background: true,
       });
 
@@ -767,7 +771,8 @@ export default function KnowledgeBrainPage() {
   const handleQuickDevLogin = async () => {
     try {
       await devLogin();
-      await queryClient.invalidateQueries({ queryKey: ["knowledge-sources"] });
+      setAuthRequired(false);
+      await queryClient.invalidateQueries();
       toast({ title: "Authenticated via Dev Login", variant: "success" });
     } catch (err) {
       toast({

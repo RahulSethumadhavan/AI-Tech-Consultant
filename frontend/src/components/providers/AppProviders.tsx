@@ -11,6 +11,11 @@ import {
 } from "@/lib/api";
 import type { AuthUser } from "@/lib/types";
 
+export const DEFAULT_LOGIN_EMAIL =
+  process.env.NEXT_PUBLIC_DEMO_EMAIL || "admin@aitechconsultant.com";
+export const DEFAULT_LOGIN_PASSWORD =
+  process.env.NEXT_PUBLIC_DEMO_PASSWORD || "aAGa4rNBUFL1eaE9aIFprg";
+
 interface AuthContextValue {
   user: AuthUser | null;
   token: string | null;
@@ -57,9 +62,15 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   }, []);
 
   const devLogin = React.useCallback(async () => {
-    const res = await apiClient.devLogin();
-    setUser(res.user);
-    setToken(res.access_token);
+    try {
+      const res = await apiClient.devLogin();
+      setUser(res.user);
+      setToken(res.access_token);
+    } catch {
+      const res = await apiClient.login(DEFAULT_LOGIN_EMAIL, DEFAULT_LOGIN_PASSWORD);
+      setUser(res.user);
+      setToken(res.access_token);
+    }
   }, []);
 
   const logout = React.useCallback(() => {

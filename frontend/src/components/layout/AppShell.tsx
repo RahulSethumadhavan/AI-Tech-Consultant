@@ -25,7 +25,11 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { apiClient, getStoredOrganizationId, setStoredOrganizationId } from "@/lib/api";
-import { useAuth } from "@/components/providers/AppProviders";
+import {
+  DEFAULT_LOGIN_EMAIL,
+  DEFAULT_LOGIN_PASSWORD,
+  useAuth,
+} from "@/components/providers/AppProviders";
 import { Badge, Button, Dialog, Input, useToast } from "@/components/ui";
 
 interface NavItem {
@@ -183,8 +187,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
     defaultValues: {
-      email: "",
-      password: "",
+      email: DEFAULT_LOGIN_EMAIL,
+      password: DEFAULT_LOGIN_PASSWORD,
     },
   });
 
@@ -211,6 +215,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     try {
       await devLogin();
       setAuthDialogOpen(false);
+      await queryClient.invalidateQueries();
       toast({
         title: "Session active",
         description: "Signed in with consultant session.",

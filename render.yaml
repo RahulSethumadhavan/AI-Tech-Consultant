@@ -17,7 +17,7 @@ services:
       - key: EMBEDDING_PROVIDER
         value: gemini
       - key: GEMINI_EMBEDDING_MODEL
-        value: text-embedding-004
+        value: gemini-embedding-001
       - key: EMBEDDING_DIMENSION
         value: "384"
       - key: DATABASE_URL

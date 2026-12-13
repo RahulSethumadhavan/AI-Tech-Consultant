@@ -183,8 +183,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
     defaultValues: {
-      email: "consultant@aitechconsultant.local",
-      password: "demo-password",
+      email: "",
+      password: "",
     },
   });
 
@@ -192,6 +192,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     try {
       await login(values.email, values.password);
       setAuthDialogOpen(false);
+      await queryClient.invalidateQueries();
       toast({
         title: "Signed in",
         description: `Authenticated as ${values.email}`,

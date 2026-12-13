@@ -53,7 +53,7 @@ class Settings(BaseSettings):
     # --- Embeddings (local sentence-transformers OR gemini API for 512MB RAM tiers) ---
     EMBEDDING_PROVIDER: str = "local"
     EMBEDDING_MODEL: str = "BAAI/bge-small-en-v1.5"
-    GEMINI_EMBEDDING_MODEL: str = "text-embedding-004"
+    GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
     EMBEDDING_DIMENSION: int = 384
     EMBEDDING_BATCH_SIZE: int = 32
     EMBEDDING_OFFLINE_DETERMINISTIC: bool = False
@@ -122,8 +122,12 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins_list(self) -> List[str]:
-        """Parse comma-separated CORS_ORIGINS into a cleaned list."""
-        return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+        """Parse comma-separated CORS_ORIGINS into a cleaned list without trailing slashes."""
+        return [
+            origin.strip().rstrip("/")
+            for origin in self.CORS_ORIGINS.split(",")
+            if origin.strip()
+        ]
 
     @property
     def max_upload_size_bytes(self) -> int:

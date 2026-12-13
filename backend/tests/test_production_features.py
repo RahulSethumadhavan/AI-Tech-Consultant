@@ -413,7 +413,7 @@ def test_gemini_embedder_produces_384_dim_normalized_vectors(monkeypatch) -> Non
     from app.services.knowledge.embedder import LocalEmbedder
 
     monkeypatch.setattr(settings, "GEMINI_API_KEY", "test-gemini-key")
-    embedder = LocalEmbedder(provider="gemini", model_name="text-embedding-004")
+    embedder = LocalEmbedder(provider="gemini", model_name="gemini-embedding-001")
 
     fake_client = MagicMock()
     fake_client.models.embed_content.return_value = SimpleNamespace(

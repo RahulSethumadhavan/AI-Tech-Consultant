@@ -8,7 +8,7 @@ import { ChatPanel } from "@/components/knowledge/ChatPanel";
 import { DocumentViewerPanel } from "@/components/knowledge/DocumentViewerPanel";
 import { AddSourceDialog } from "@/components/knowledge/AddSourceDialog";
 import { SitemapManagerDialog } from "@/components/knowledge/SitemapManagerDialog";
-import { Button, ConfirmDialog, EmptyState, ErrorBanner, useToast } from "@/components/ui";
+import { Button, ConfirmDialog, ErrorBanner, Input, useToast } from "@/components/ui";
 import { useAuth } from "@/components/providers/AppProviders";
 import { ApiError, OfflineError, apiClient } from "@/lib/api";
 import { DEMO_CHAT_THREADS, DEMO_USAGE_TELEMETRY } from "@/lib/mock-data";
@@ -116,7 +116,10 @@ function buildGroundedOfflineReply(
 export default function KnowledgeBrainPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { isAuthenticated, devLogin } = useAuth();
+  const { isAuthenticated, login, devLogin } = useAuth();
+  const [loginEmail, setLoginEmail] = React.useState("");
+  const [loginPassword, setLoginPassword] = React.useState("");
+  const [signingIn, setSigningIn] = React.useState(false);
 
   const [isOfflineMode, setIsOfflineMode] = React.useState(false);
   const [authRequired, setAuthRequired] = React.useState(false);
@@ -775,20 +778,74 @@ export default function KnowledgeBrainPage() {
     }
   };
 
+  const handleInlineLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!loginEmail.trim() || !loginPassword) return;
+    setSigningIn(true);
+    try {
+      await login(loginEmail.trim(), loginPassword);
+      setAuthRequired(false);
+      await queryClient.invalidateQueries();
+      toast({ title: "Signed in", variant: "success" });
+    } catch (err) {
+      toast({
+        title: "Sign in failed",
+        description: err instanceof Error ? err.message : "Invalid credentials",
+        variant: "error",
+      });
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
   if (authRequired) {
     return (
       <div className="flex h-full items-center justify-center p-6 bg-[#F8FAFC]">
-        <div className="max-w-md w-full">
-          <EmptyState
-            icon={<KeyRound className="h-5 w-5" strokeWidth={1.5} />}
-            title="Authentication required for Knowledge Brain"
-            description="The live backend requires a consultant JWT token to access private Knowledge Brain sources and conversations."
-            action={
-              <Button variant="primary" size="sm" onClick={() => void handleQuickDevLogin()}>
-                Activate local dev session
+        <div className="max-w-md w-full rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] p-6 shadow-sm space-y-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#EFF6FF] text-[#2563EB]">
+              <KeyRound className="h-4 w-4" strokeWidth={1.5} />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-[#0F172A]">
+                Sign in to Knowledge Brain
+              </h2>
+              <p className="text-xs text-[#64748B]">
+                Authenticate with your consultant account to access sources and RAG Q&amp;A.
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={(e) => void handleInlineLogin(e)} className="space-y-3">
+            <Input
+              label="Consultant email"
+              type="email"
+              placeholder="admin@aitechconsultant.com"
+              value={loginEmail}
+              onChange={(e) => setLoginEmail(e.target.value)}
+              required
+            />
+            <Input
+              label="Password"
+              type="password"
+              placeholder="Enter your password"
+              value={loginPassword}
+              onChange={(e) => setLoginPassword(e.target.value)}
+              required
+            />
+            <div className="flex items-center justify-between pt-2">
+              <button
+                type="button"
+                onClick={() => void handleQuickDevLogin()}
+                className="text-xs text-[#64748B] hover:text-[#0F172A] underline cursor-pointer"
+              >
+                Use local dev session
+              </button>
+              <Button type="submit" variant="primary" size="sm" loading={signingIn}>
+                Sign in
               </Button>
-            }
-          />
+            </div>
+          </form>
         </div>
       </div>
     );

@@ -50,8 +50,10 @@ class Settings(BaseSettings):
     AI_REQUEST_TIMEOUT_SECONDS: float = 30.0
     AI_MAX_RETRIES: int = 2
 
-    # --- Local Embeddings (sentence-transformers) ---
+    # --- Embeddings (local sentence-transformers OR gemini API for 512MB RAM tiers) ---
+    EMBEDDING_PROVIDER: str = "local"
     EMBEDDING_MODEL: str = "BAAI/bge-small-en-v1.5"
+    GEMINI_EMBEDDING_MODEL: str = "text-embedding-004"
     EMBEDDING_DIMENSION: int = 384
     EMBEDDING_BATCH_SIZE: int = 32
     EMBEDDING_OFFLINE_DETERMINISTIC: bool = False

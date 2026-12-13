@@ -31,6 +31,16 @@ SUPPORTED_EMBEDDING_MODELS: dict[str, dict[str, Any]] = {
         "query_prefix": "",
         "normalize": True,
     },
+    "text-embedding-004": {
+        "dimension": 384,
+        "query_prefix": "",
+        "normalize": True,
+    },
+    "gemini-embedding-001": {
+        "dimension": 384,
+        "query_prefix": "",
+        "normalize": True,
+    },
 }
 
 
@@ -79,16 +89,24 @@ class LocalEmbedder:
         self,
         model_name: Optional[str] = None,
         *,
+        provider: Optional[str] = None,
         batch_size: Optional[int] = None,
         dimension: Optional[int] = None,
         deterministic: bool = False,
         model_loader: Optional[Callable[[str], Any]] = None,
     ) -> None:
-        self.model_name = model_name or settings.EMBEDDING_MODEL
+        self.provider = (provider or settings.EMBEDDING_PROVIDER or "local").strip().lower()
+        default_model = (
+            settings.GEMINI_EMBEDDING_MODEL
+            if self.provider == "gemini"
+            else settings.EMBEDDING_MODEL
+        )
+        self.model_name = model_name or default_model
         self.batch_size = max(1, batch_size or settings.EMBEDDING_BATCH_SIZE)
         self.deterministic = deterministic
         self._model_loader = model_loader
         self._model_instance: Optional[Any] = None
+        self._gemini_client: Optional[Any] = None
 
         spec = SUPPORTED_EMBEDDING_MODELS.get(self.model_name)
         expected_dim = spec["dimension"] if spec else settings.EMBEDDING_DIMENSION
@@ -138,6 +156,39 @@ class LocalEmbedder:
                     )
         return self._model_instance
 
+    def _embed_with_gemini(
+        self, texts: Sequence[str], *, task_type: str = "RETRIEVAL_DOCUMENT"
+    ) -> list[list[float]]:
+        if not settings.GEMINI_API_KEY:
+            raise ValidationError(
+                "GEMINI_API_KEY must be set when EMBEDDING_PROVIDER=gemini"
+            )
+        if self._gemini_client is None:
+            from google import genai
+
+            self._gemini_client = genai.Client(api_key=settings.GEMINI_API_KEY)
+
+        all_vectors: list[list[float]] = []
+        items = list(texts)
+        for start in range(0, len(items), self.batch_size):
+            batch = items[start : start + self.batch_size]
+            resp = self._gemini_client.models.embed_content(
+                model=self.model_name,
+                contents=batch,
+                config={
+                    "output_dimensionality": self.dimension,
+                    "task_type": task_type,
+                },
+            )
+            embeddings = getattr(resp, "embeddings", None) or []
+            for emb in embeddings:
+                vec = list(getattr(emb, "values", []) or [])
+                validated = self.validate_vector(vec)
+                if self.normalize:
+                    validated = _l2_normalize(validated)
+                all_vectors.append(validated)
+        return all_vectors
+
     def embed_texts(self, texts: Sequence[str]) -> list[list[float]]:
         """Generate normalized embeddings for a sequence of document texts in batches."""
         items = list(texts)
@@ -146,6 +197,9 @@ class LocalEmbedder:
 
         if self.deterministic:
             return [_deterministic_embed(t, self.dimension) for t in items]
+
+        if self.provider == "gemini":
+            return self._embed_with_gemini(items, task_type="RETRIEVAL_DOCUMENT")
 
         model = self._get_or_load_model()
         all_vectors: list[list[float]] = []
@@ -173,6 +227,9 @@ class LocalEmbedder:
 
     def embed_query(self, query: str) -> list[float]:
         """Generate a normalized embedding for a search query (applying model prefix if configured)."""
+        if self.provider == "gemini" and not self.deterministic:
+            vectors = self._embed_with_gemini([query], task_type="RETRIEVAL_QUERY")
+            return vectors[0] if vectors else [0.0] * self.dimension
         prefixed = f"{self.query_prefix}{query}" if (self.query_prefix and not self.deterministic) else query
         vectors = self.embed_texts([prefixed])
         return vectors[0] if vectors else [0.0] * self.dimension

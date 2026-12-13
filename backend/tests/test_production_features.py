@@ -407,3 +407,24 @@ def test_scope_share_link_requires_locked_baseline_and_serves_readonly(sample_us
             assert revoked_resp.status_code == 404
     finally:
         app.dependency_overrides.clear()
+
+
+def test_gemini_embedder_produces_384_dim_normalized_vectors(monkeypatch) -> None:
+    from app.services.knowledge.embedder import LocalEmbedder
+
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "test-gemini-key")
+    embedder = LocalEmbedder(provider="gemini", model_name="text-embedding-004")
+
+    fake_client = MagicMock()
+    fake_client.models.embed_content.return_value = SimpleNamespace(
+        embeddings=[SimpleNamespace(values=[1.0] + [0.0] * 383)]
+    )
+    embedder._gemini_client = fake_client
+
+    vecs = embedder.embed_texts(["Hello world"])
+    assert len(vecs) == 1
+    assert len(vecs[0]) == 384
+    assert vecs[0][0] == pytest.approx(1.0)
+
+    q_vec = embedder.embed_query("Search query")
+    assert len(q_vec) == 384

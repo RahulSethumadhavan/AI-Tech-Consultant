@@ -85,7 +85,7 @@ def upgrade() -> None:
     op.execute(
         sa.text(
             "INSERT INTO organizations (id, name, slug, is_default) "
-            "VALUES (:id, 'Default Workspace', 'default', true) "
+            "VALUES (CAST(:id AS uuid), 'Default Workspace', 'default', true) "
             "ON CONFLICT (slug) DO NOTHING"
         ).bindparams(id=default_org_id)
     )
